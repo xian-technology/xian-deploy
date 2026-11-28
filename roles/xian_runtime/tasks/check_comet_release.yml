@@ -1,0 +1,47 @@
+---
+# Restart reuses the installed container, which can point to an older image
+# than the current profile. Reading its immutable image ID also works offline.
+- name: Locate the installed node for the CometBFT version check
+  ansible.builtin.command:
+    argv: [docker, compose, -p, "{{ xian_project_name }}", -f, "{{ xian_runtime_dir }}/docker-compose.yml", ps, --all, --quiet, abci]
+  register: xian_comet_probe_container
+  changed_when: false
+  failed_when: xian_comet_probe_container.rc != 0 or xian_comet_probe_container.stdout_lines | length != 1
+  when: xian_comet_probe_mode == 'installed'
+
+- name: Read the installed immutable node image ID
+  ansible.builtin.command:
+    argv: [docker, inspect, --format, "{% raw %}{{.Image}}{% endraw %}", "{{ xian_comet_probe_container.stdout }}"]
+  register: xian_comet_installed_image
+  changed_when: false
+  failed_when: xian_comet_installed_image.rc != 0 or xian_comet_installed_image.stdout is not match('^sha256:[0-9a-f]{64}\Z')
+  when: xian_comet_probe_mode == 'installed'
+
+- name: Read the CometBFT binary version
+  ansible.builtin.command:
+    argv: >-
+      {{ ['docker', 'compose', '-p', xian_project_name, '-f', xian_runtime_dir ~ '/docker-compose.yml',
+          'exec', '-T', 'abci', 'cometbft', 'version'] if xian_comet_probe_mode == 'running'
+         else ['docker', 'run', '--rm', '--network', 'none', '--entrypoint', 'cometbft',
+          (xian_comet_installed_image.stdout if xian_comet_probe_mode == 'installed'
+           else xian_comet_probe_image | default(xian_node_image_integrated)), 'version'] }}
+  register: xian_observed_comet
+  changed_when: false
+  failed_when: false
+
+- name: Compare the CometBFT binary version with the release manifest
+  ansible.builtin.assert:
+    that:
+      - xian_observed_comet.rc == 0
+      - xian_observed_comet.stdout is match(xian_comet_release_pattern)
+    fail_msg: "CometBFT binary version '{{ xian_observed_comet.stdout | default('') }}' does not match the release manifest ({{ xian_comet_release_pattern }})."
+    success_msg: "CometBFT binary version {{ xian_observed_comet.stdout }} matches the release manifest."
+  when: not (xian_comet_report_only | default(false) | bool)
+
+- name: Report observed CometBFT binary status
+  ansible.builtin.debug:
+    msg:
+      observed_version: "{{ xian_observed_comet.stdout | default('') }}"
+      available: "{{ xian_observed_comet.rc == 0 }}"
+      matches_release: "{{ xian_observed_comet.stdout is match(xian_comet_release_pattern) if xian_observed_comet.rc == 0 else none }}"
+  when: xian_comet_report_only | default(false) | bool

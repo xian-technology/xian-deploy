@@ -321,10 +321,23 @@ independently replay all blocks from genesis.
 
 ### 4. CometBFT Configuration
 
-Xian uses unmodified upstream CometBFT. Keep `[statesync].enable` set to `false`
+Keep `[statesync].enable` set to `false`
 in `config.toml`. Deploy, restart, snapshot restore and health validate the
 installed configuration. Bootstrap through ordinary replay from genesis or use
 the verified full-store workflow above.
+
+A schema-1 `node_release_manifest.build` can include
+`cometbft_abci_flush_patch_sha256`. The field binds the single approved timer
+patch to the exact upstream 0.40.0 commit, archive URL and archive digest.
+Omitting it selects stock CometBFT. Deploy and upgrade check the pulled image,
+restart checks the installed container’s image ID, restore checks its image before
+stopping, and health queries the running service. Status displays the observed
+version and whether it matches. For old tag-only releases the binary can report
+a bare upstream version. Pin the image digest through the trusted release
+inventory for artifact identity. Without a release manifest, these checks
+have no version expectation. Profile release inputs take precedence over network
+defaults. When private inventory pins the network manifest, their CometBFT
+expectations must agree.
 
 Existing profiles can omit `advanced.statesync` or include a legacy object
 with `enabled` absent or set to `false`. If the object is enabled or malformed,

@@ -95,7 +95,9 @@ That flow assumes:
 Generate node profiles from the matching `xian-configs/templates/` starter and
 set `xian_node_profile` per host as described in `docs/EXAMPLES.md`.
 
-Xian uses unmodified upstream CometBFT. Deploy and restart validate the
+Release manifests can select stock CometBFT or the pinned ABCI flush-timer patch.
+Deploy, restart and health check the selected binary version when the profile or
+network includes a release manifest. Deploy and restart also validate the
 installed CometBFT configuration and require P2P application state sync to
 be disabled. Bootstrap through ordinary replay or use
 `restore-network-snapshot.yml` with a verified full-node-store snapshot.

@@ -33,6 +33,14 @@
         xian_private_check_mode: running
       when: xian_private_validator_transport is defined
 
+    - name: Check the running CometBFT release
+      ansible.builtin.include_role:
+        name: xian_runtime
+        tasks_from: check_comet_release
+      vars:
+        xian_comet_probe_mode: running
+      when: xian_comet_release_pattern | length > 0
+
     - name: Validate installed CometBFT configuration
       ansible.builtin.include_role:
         name: xian_runtime
