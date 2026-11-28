@@ -22,8 +22,11 @@ a legacy object with `enabled` absent or set to `false`, and ignores its
 recognized trust settings. Stop and status remain available when the legacy
 object is enabled or malformed. Bootstrap through ordinary replay or a verified
 full-node-store archive using `restore-network-snapshot.yml`.
-Upstream source commit/URL/SHA256 provenance remains in the release manifest;
-custom patch/history metadata is not required.
+The release manifest binds the upstream source URL, archive SHA256 and optional
+commit. Omitting `cometbft_abci_flush_patch_sha256` selects stock CometBFT.
+The field selects the approved timer build only with matching upstream pins.
+The effective manifest comes from the profile or network. Private inventory
+can pin the network manifest and image digest.
 
 The transaction fee policy belongs to the genesis prepared by `xian node init`.
 Node profiles that set `tx_fee_mode`, `max_tx_chi`, or `max_block_chi` are rejected.

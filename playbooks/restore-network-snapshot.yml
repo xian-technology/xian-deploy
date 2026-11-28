@@ -30,6 +30,15 @@
         xian_runtime_action: restore
       when: xian_private_validator_transport is defined
 
+    - name: Check the restore image before stopping the node
+      ansible.builtin.include_role:
+        name: xian_runtime
+        tasks_from: check_comet_release
+      vars:
+        xian_comet_probe_mode: image
+        xian_comet_probe_image: "{{ xian_restore_image }}"
+      when: xian_comet_release_pattern | length > 0
+
     - name: Verify the prepared node home before stopping for restore
       ansible.builtin.include_role:
         name: xian_runtime

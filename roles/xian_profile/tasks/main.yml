@@ -326,6 +326,27 @@
     - xian_trusted_release is defined
     - (xian_runtime_action | default('deploy')) not in ['stop', 'status']
 
+- name: Resolve CometBFT release inputs from the profile and network
+  ansible.builtin.set_fact:
+    xian_profile_comet_pattern: "{{ xian_profile.get('node_release_manifest') | xian_comet_version_pattern }}"
+    xian_network_comet_pattern: "{{ xian_network.get('node_release_manifest') | xian_comet_version_pattern }}"
+  when: (xian_runtime_action | default('deploy')) != 'stop'
+
+- name: Check the profile and network CometBFT build against the trusted release
+  ansible.builtin.assert:
+    that:
+      - (xian_profile.node_release_manifest | xian_comet_source) == (xian_network.node_release_manifest | xian_comet_source)
+    fail_msg: The profile and network select different CometBFT builds for the trusted release.
+  when:
+    - (xian_runtime_action | default('deploy')) not in ['stop', 'status']
+    - xian_trusted_release is defined
+    - xian_profile_comet_pattern | length > 0 and xian_network_comet_pattern | length > 0
+
+- name: Select the effective CometBFT release check
+  ansible.builtin.set_fact:
+    xian_comet_release_pattern: "{{ xian_profile_comet_pattern or xian_network_comet_pattern }}"
+  when: (xian_runtime_action | default('deploy')) != 'stop'
+
 - name: Resolve network chain id
   ansible.builtin.set_fact:
     xian_effective_chain_id: "{{ xian_network.get('chain_id') | default(xian_chain_id, true) }}"

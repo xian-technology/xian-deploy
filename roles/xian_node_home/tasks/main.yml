@@ -9,6 +9,14 @@
 - name: Check validator signing state before touching the home
   ansible.builtin.import_tasks: check_signing_state.yml
 
+- name: Check the candidate release before installing a node home
+  ansible.builtin.include_role:
+    name: xian_runtime
+    tasks_from: check_comet_release
+  vars:
+    xian_comet_probe_mode: image
+  when: not ansible_check_mode and xian_comet_release_pattern | default('') | length > 0
+
 - name: Stage and validate the incoming node home before installation
   when: not ansible_check_mode
   block:

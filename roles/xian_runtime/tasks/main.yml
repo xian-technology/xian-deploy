@@ -147,6 +147,12 @@
   changed_when: false
   when: xian_runtime_action == "deploy"
 
+- name: Check the candidate image after pulling it
+  ansible.builtin.include_tasks: check_comet_release.yml
+  vars:
+    xian_comet_probe_mode: image
+  when: xian_runtime_action == 'deploy' and xian_comet_release_pattern | default('') | length > 0
+
 - name: Configure remote node home
   ansible.builtin.shell: >-
     docker run --rm
@@ -207,6 +213,12 @@
   ansible.builtin.import_tasks: check_installed_release.yml
   when: xian_runtime_action == "restart" and xian_trusted_release is defined
 
+- name: Check CometBFT in the image that Compose will restart
+  ansible.builtin.include_tasks: check_comet_release.yml
+  vars:
+    xian_comet_probe_mode: installed
+  when: xian_runtime_action == 'restart' and xian_comet_release_pattern | default('') | length > 0
+
 - name: Restart runtime
   ansible.builtin.shell: >-
     docker compose
@@ -241,3 +253,10 @@
   ansible.builtin.debug:
     msg: "{{ xian_runtime_status.stdout_lines }}"
   when: xian_runtime_action == "status"
+
+- name: Report the running CometBFT version
+  ansible.builtin.include_tasks: check_comet_release.yml
+  vars:
+    xian_comet_probe_mode: running
+    xian_comet_report_only: true
+  when: xian_runtime_action == 'status' and xian_comet_release_pattern | default('') | length > 0
