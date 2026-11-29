@@ -58,8 +58,22 @@
 - name: Extract node profile sections
   ansible.builtin.set_fact:
     xian_profile_p2p: "{{ xian_profile.get('p2p', {}) }}"
-    xian_profile_services: "{{ xian_profile.get('services', {}) }}"
+    xian_profile_services: >-
+      {{ xian_profile.get('services', {}) | dict2items
+         | rejectattr('key', 'equalto', 'shielded_relayer') | items2dict }}
     xian_profile_advanced: "{{ xian_profile.get('advanced', {}) }}"
+
+- name: Check for retired shielded relay service
+  vars:
+    legacy_relayer: "{{ xian_profile.services.shielded_relayer }}"
+  ansible.builtin.assert:
+    that:
+      - legacy_relayer is mapping
+      - legacy_relayer.get('enabled') is sameas false
+    fail_msg: shielded_relayer was retired. Remove the service from the node profile.
+  when:
+    - (xian_runtime_action | default('deploy')) not in ['stop', 'status']
+    - "'shielded_relayer' in xian_profile.services"
 
 - name: Validate legacy state sync profile intent
   vars:
@@ -164,7 +178,6 @@
       - monitoring
       - intentkit
       - dex_automation
-      - shielded_relayer
     xian_profile_allowed_dashboard_keys:
       - enabled
       - host
@@ -182,10 +195,6 @@
       - host
       - port
       - config
-    xian_profile_allowed_shielded_relayer_keys:
-      - enabled
-      - host
-      - port
     xian_profile_allowed_advanced_keys:
       - cometbft
       - statesync
@@ -209,11 +218,10 @@
       - "(xian_profile_monitoring.keys() | list | difference(xian_profile_allowed_monitoring_keys) | length) == 0"
       - "((xian_profile_services.get('intentkit', {}) | default({}, true)).keys() | list | difference(xian_profile_allowed_intentkit_keys) | length) == 0"
       - "((xian_profile_services.get('dex_automation', {}) | default({}, true)).keys() | list | difference(xian_profile_allowed_dex_automation_keys) | length) == 0"
-      - "((xian_profile_services.get('shielded_relayer', {}) | default({}, true)).keys() | list | difference(xian_profile_allowed_shielded_relayer_keys) | length) == 0"
       - "(xian_profile_advanced.keys() | list | difference(xian_profile_allowed_advanced_keys) | length) == 0"
       - "((xian_profile_cometbft | default({}, true)).keys() | list | difference(xian_profile_allowed_cometbft_keys) | length) == 0"
       - "((xian_profile_metrics | default({}, true)).keys() | list | difference(xian_profile_allowed_metrics_keys) | length) == 0"
-      - "not ((xian_profile_services.get('intentkit', {}).get('enabled', false) | bool) or (xian_profile_services.get('dex_automation', {}).get('enabled', false) | bool) or (xian_profile_services.get('shielded_relayer', {}).get('enabled', false) | bool))"
+      - "not ((xian_profile_services.get('intentkit', {}).get('enabled', false) | bool) or (xian_profile_services.get('dex_automation', {}).get('enabled', false) | bool))"
       - "(xian_profile_bds.get('dsn') | default('', true) | length) == 0"
       - "(xian_profile_bds.get('host') | default('', true) | length) == 0"
       - "(xian_profile_bds.get('user') | default('', true) | length) == 0"

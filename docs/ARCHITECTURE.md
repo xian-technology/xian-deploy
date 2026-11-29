@@ -18,8 +18,10 @@ Boundary:
 - node profiles are the source of truth for runtime intent
 - inventory owns host bindings: paths, ports, secrets and resource limits
 - deploy playbooks must not re-declare service posture that is already present in a node profile
-- stack-local services such as IntentKit, DEX automation, and shielded relayer
-  must be disabled until `xian-deploy` has explicit support for them
+- stack-local IntentKit and DEX automation services must be disabled before
+  remote deployment
+- an older node profile with a disabled shielded relayer remains usable.
+  Remove an enabled legacy relayer before deploying a current node
 
 Dependency direction:
 
