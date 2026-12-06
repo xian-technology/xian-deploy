@@ -339,11 +339,6 @@ have no version expectation. Profile release inputs take precedence over network
 defaults. When private inventory pins the network manifest, their CometBFT
 expectations must agree.
 
-Existing profiles can omit `advanced.statesync` or include a legacy object
-with `enabled` absent or set to `false`. If the object is enabled or malformed,
-use `stop.yml` and `status.yml` to operate on the existing runtime while you
-correct the profile.
-
 ## Log Retention
 
 Rendered Compose services use Docker's `local` logging driver in blocking mode.

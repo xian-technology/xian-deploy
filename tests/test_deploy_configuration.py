@@ -157,18 +157,11 @@ class NodeConfigurationTest(PlaybookTestCase):
         result, _ = render_configure_wrapper(self.workdir, profile=profile)
         self.assertPlayFailed(result, "Fix unknown")
 
-    def test_only_a_previously_disabled_relayer_profile_can_be_upgraded(self) -> None:
-        for ordinal, enabled in enumerate((False, True, "false")):
-            with self.subTest(enabled=enabled):
-                profile = canonical_profile()
-                profile["services"]["shielded_relayer"] = {"enabled": enabled}
-                workdir = self.workdir / str(ordinal)
-                workdir.mkdir()
-                result, _ = render_configure_wrapper(workdir, profile=profile)
-                if enabled is False:
-                    self.assertPlaySucceeded(result)
-                else:
-                    self.assertPlayFailed(result, "shielded_relayer was retired")
+    def test_retired_relayer_service_is_rejected(self) -> None:
+        profile = canonical_profile()
+        profile["services"]["shielded_relayer"] = {"enabled": False}
+        result, _ = render_configure_wrapper(self.workdir, profile=profile)
+        self.assertPlayFailed(result, "Fix unknown")
 
     def test_unknown_profile_keys_are_rejected_by_name(self) -> None:
         profile = canonical_profile(monitoring_profile="none")

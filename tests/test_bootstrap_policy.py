@@ -14,7 +14,6 @@ from ansible_harness import (
     PlaybookTestCase,
     canonical_profile,
     load_yaml,
-    render_configure_wrapper,
     requires_ansible,
     run_play,
 )
@@ -196,40 +195,19 @@ class BootstrapPolicyTest(PlaybookTestCase):
         )
         self.assertPlaySucceeded(result)
 
-    def test_enabled_state_sync_is_refused_before_runtime_tasks(self):
-        profile = canonical_profile()
-        profile["advanced"]["statesync"] = {
-            "enabled": True,
-            "rpc_servers": ["http://one:26657", "http://two:26657"],
-            "trust_height": 42,
-            "trust_hash": "ab" * 32,
-            "trust_period": "168h0m0s",
-        }
-        result = run_play(self.workdir, profile=profile, variables={}, tasks=[])
-        self.assertPlayFailed(result, "P2P application state sync is unsupported")
-        self.assertIn("replay", result.stdout)
-        self.assertIn("full-node-store", result.stdout)
-
     def test_ordinary_replay_requires_no_history_patch_metadata(self):
         result = run_play(
             self.workdir, profile=canonical_profile(), variables={}, tasks=[]
         )
         self.assertPlaySucceeded(result)
 
-    def test_legacy_disabled_state_sync_has_no_configure_flags(self):
-        profile = canonical_profile()
-        profile["advanced"]["statesync"] = {"enabled": False, "trust_height": 42}
-        result, arguments = render_configure_wrapper(self.workdir, profile=profile)
-        self.assertPlaySucceeded(result)
-        self.assertFalse(any("statesync" in arg for arg in arguments))
-
-    def test_invalid_legacy_state_sync_is_refused_before_runtime_tasks(self):
-        for legacy in (None, [], {"enabled": 0}, {"enabled": "false"}, {"enable": True}):
-            with self.subTest(legacy=legacy):
+    def test_retired_advanced_settings_are_rejected(self):
+        for section in ("statesync", "pending_nonce"):
+            with self.subTest(section=section):
                 profile = canonical_profile()
-                profile["advanced"]["statesync"] = legacy
+                profile["advanced"][section] = {"enabled": False}
                 result = run_play(self.workdir, profile=profile, variables={}, tasks=[])
-                self.assertPlayFailed(result, "Remove advanced.statesync")
+                self.assertPlayFailed(result, "Fix unknown")
 
 
 if __name__ == "__main__":

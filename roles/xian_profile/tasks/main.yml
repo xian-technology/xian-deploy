@@ -58,38 +58,8 @@
 - name: Extract node profile sections
   ansible.builtin.set_fact:
     xian_profile_p2p: "{{ xian_profile.get('p2p', {}) }}"
-    xian_profile_services: >-
-      {{ xian_profile.get('services', {}) | dict2items
-         | rejectattr('key', 'equalto', 'shielded_relayer') | items2dict }}
+    xian_profile_services: "{{ xian_profile.get('services', {}) }}"
     xian_profile_advanced: "{{ xian_profile.get('advanced', {}) }}"
-
-- name: Check for retired shielded relay service
-  vars:
-    legacy_relayer: "{{ xian_profile.services.shielded_relayer }}"
-  ansible.builtin.assert:
-    that:
-      - legacy_relayer is mapping
-      - legacy_relayer.get('enabled') is sameas false
-    fail_msg: shielded_relayer was retired. Remove the service from the node profile.
-  when:
-    - (xian_runtime_action | default('deploy')) not in ['stop', 'status']
-    - "'shielded_relayer' in xian_profile.services"
-
-- name: Validate legacy state sync profile intent
-  vars:
-    xian_legacy_state_sync: "{{ xian_profile_advanced.statesync }}"
-  ansible.builtin.assert:
-    that:
-      - xian_legacy_state_sync is mapping
-      - (xian_legacy_state_sync.keys() | difference(['enabled', 'rpc_servers', 'trust_height', 'trust_hash', 'trust_period']) | length) == 0
-      - xian_legacy_state_sync.get('enabled', false) is sameas false
-    fail_msg: >-
-      P2P application state sync is unsupported with upstream CometBFT.
-      Remove advanced.statesync or use a legacy object with enabled=false.
-      Bootstrap with ordinary replay or a verified full-node-store snapshot.
-  when:
-    - (xian_runtime_action | default('deploy')) not in ['stop', 'status']
-    - "'statesync' in xian_profile_advanced"
 
 - name: Extract service and advanced profile sections
   ansible.builtin.set_fact:
@@ -197,9 +167,7 @@
       - config
     xian_profile_allowed_advanced_keys:
       - cometbft
-      - statesync
       - metrics
-      - pending_nonce
     xian_profile_allowed_cometbft_keys:
       - allow_cors
       - prometheus

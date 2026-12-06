@@ -17,11 +17,8 @@ pinned network. The runtime role checks the prepared home against the manifest's
 `chain_id` and, when present, compares `genesis_sha256` with the SHA-256 of the
 installed `config/genesis.json` bytes.
 
-Node profiles omit `advanced.statesync`. For compatibility, the role accepts
-a legacy object with `enabled` absent or set to `false`, and ignores its
-recognized trust settings. Stop and status remain available when the legacy
-object is enabled or malformed. Bootstrap through ordinary replay or a verified
-full-node-store archive using `restore-network-snapshot.yml`.
+Bootstrap through ordinary replay or a verified full-node-store archive
+using `restore-network-snapshot.yml`.
 The release manifest binds the upstream source URL, archive SHA256 and optional
 commit. Omitting `cometbft_abci_flush_patch_sha256` selects stock CometBFT.
 The field selects the approved timer build only with matching upstream pins.
