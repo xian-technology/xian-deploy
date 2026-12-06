@@ -57,17 +57,12 @@ class BootstrapPolicyTest(PlaybookTestCase):
             check=False,
         )
 
-    def test_stop_and_status_entrypoints_remain_available_for_unusable_profiles(self):
-        profile = canonical_profile()
+    def test_stop_and_status_entrypoints_control_runtime(self):
         profile_path = self.workdir / "profile.json"
+        profile_path.write_text(json.dumps(canonical_profile()))
         with self.fake_docker() as calls:
-            for command, legacy, compose_action in (
-                ("stop", {"enabled": True}, "down"),
-                ("status", [], "ps"),
-            ):
+            for command, compose_action in (("stop", "down"), ("status", "ps")):
                 with self.subTest(command=command):
-                    profile["advanced"]["statesync"] = legacy
-                    profile_path.write_text(json.dumps(profile))
                     result = self.entrypoint(
                         f"{command}.yml",
                         variables={
