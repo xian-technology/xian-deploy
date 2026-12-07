@@ -7,6 +7,7 @@
 - `bootstrap.yml`: prepare the host
 - `push-home.yml`: upload a prepared node home
 - `deploy.yml`: deploy or update the runtime
+- `malachite.yml`: deploy, restart, stop, and check a native Malachite runtime
 - `health.yml`: remote runtime, CometBFT configuration, BDS, and disk checks
 - `upgrade.yml`: serial rollout
 - `restore-network-snapshot.yml`: verify and restore a signed full-node store

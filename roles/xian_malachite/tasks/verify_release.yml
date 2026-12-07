@@ -1,0 +1,102 @@
+---
+- name: Validate inventory trust and private peer address
+  ansible.builtin.assert:
+    that:
+      - xian_malachite_home | default('') is match('^/')
+      - xian_malachite_image | default('') is match('^[a-zA-Z0-9._:/-]+@sha256:[0-9a-f]{64}$')
+      - xian_malachite_genesis_sha256 | default('') is match('^[0-9a-f]{64}$')
+      - xian_malachite_release_manifest_sha256 | default('') is match('^[0-9a-f]{64}$')
+      - xian_malachite_signer_identity | default('') | length > 0
+      - xian_malachite_signer_issuer | default('') | length > 0
+      - xian_malachite_private_ip | default('') is match('^(10[.]|172[.](1[6-9]|2[0-9]|3[01])[.]|192[.]168[.])')
+
+- name: Check the prepared genesis file bytes
+  ansible.builtin.stat:
+    path: "{{ xian_malachite_home }}/app/config/genesis.json"
+    checksum_algorithm: sha256
+  register: xian_malachite_genesis
+
+- name: Read the prepared Malachite node configuration
+  ansible.builtin.slurp:
+    src: "{{ xian_malachite_home }}/node.json"
+  register: xian_malachite_config_json
+  no_log: true
+
+- name: Confirm the home layout and approved listener addresses
+  ansible.builtin.assert:
+    that:
+      - xian_malachite_genesis.stat.checksum | default('') == xian_malachite_genesis_sha256
+      - xian_malachite_config.get('genesis_path') == 'app/config/genesis.json'
+      - xian_malachite_config.get('abci_addr') == '/run/xian/malachite.sock'
+      - xian_malachite_config.get('data_dir') == 'consensus'
+      - xian_malachite_config.get('network_key') == 'network.key'
+      - xian_malachite_config.get('validator_key') in [none, 'validator.key']
+      - xian_malachite_config.get('rpc_addr') == '127.0.0.1:26657'
+      - xian_malachite_config.get('p2p_addr') == ('/ip4/' ~ xian_malachite_private_ip ~ '/tcp/26656')
+      - xian_malachite_config.get('mempool_addr') == (xian_malachite_private_ip ~ ':26658')
+      - xian_malachite_config.get('metrics_addr') in [none, xian_malachite_private_ip ~ ':26660']
+  vars:
+    xian_malachite_config: "{{ xian_malachite_config_json.content | b64decode | from_json }}"
+
+- name: Verify the release image signature on the controller
+  ansible.builtin.command:
+    argv:
+      - cosign
+      - verify
+      - --certificate-identity
+      - "{{ xian_malachite_signer_identity }}"
+      - --certificate-oidc-issuer
+      - "{{ xian_malachite_signer_issuer }}"
+      - "{{ xian_malachite_image }}"
+  delegate_to: localhost
+  become: false
+  changed_when: false
+
+- name: Fetch the signed Malachite image by immutable digest
+  ansible.builtin.command:
+    argv: [docker, pull, "{{ xian_malachite_image }}"]
+  changed_when: false
+  when: xian_malachite_action == 'deploy'
+
+- name: Inspect release artifact metadata
+  ansible.builtin.command:
+    argv: [docker, image, inspect, "{{ xian_malachite_image }}"]
+  register: xian_malachite_image_inspect
+  changed_when: false
+
+- name: Match the engine and release recipe with inventory trust
+  ansible.builtin.assert:
+    that:
+      - xian_malachite_labels.get('org.xian.consensus.engine') == 'malachite'
+      - xian_malachite_labels.get('io.xian.release.manifest-sha') == xian_malachite_release_manifest_sha256
+  vars:
+    xian_malachite_labels: "{{ (xian_malachite_image_inspect.stdout | from_json | first).Config.Labels }}"
+
+- name: Validate the prepared home with the pinned production binary
+  ansible.builtin.command:
+    argv:
+      - docker
+      - run
+      - --rm
+      - --network
+      - none
+      - --entrypoint
+      - xian-malachite
+      - -v
+      - "{{ xian_malachite_home }}:/var/lib/xian/malachite:ro"
+      - "{{ xian_malachite_image }}"
+      - --config
+      - /var/lib/xian/malachite/node.json
+      - check-config
+  register: xian_malachite_identity
+  changed_when: false
+  no_log: true
+
+- name: Match the genesis chain ID and approved node identities
+  ansible.builtin.assert:
+    that:
+      - xian_malachite_public_identity.chain_id == xian_malachite_chain_id
+      - xian_malachite_public_identity.peer_id == xian_malachite_peer_id
+      - xian_malachite_public_identity.validator_address == (xian_malachite_validator_address | default(none))
+  vars:
+    xian_malachite_public_identity: "{{ xian_malachite_identity.stdout | from_json }}"

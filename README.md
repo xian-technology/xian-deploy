@@ -25,6 +25,9 @@ flowchart LR
 
 ## Quick Start
 
+For a fresh Malachite network, use the [native runtime instructions](roles/xian_malachite/README.md)
+to prepare and deploy a signed node image. The commands below apply to CometBFT.
+
 ```bash
 ansible-playbook playbooks/bootstrap.yml      # prepare host for Docker-based Xian runtime
 ansible-playbook playbooks/push-home.yml      # upload a prepared node-home archive

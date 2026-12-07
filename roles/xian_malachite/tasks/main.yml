@@ -1,0 +1,104 @@
+---
+- name: Validate the requested Malachite operation
+  ansible.builtin.assert:
+    that:
+      - xian_malachite_action in ['deploy', 'restart', 'stop', 'status']
+      - xian_malachite_chain_id | default('') | length > 0
+      - xian_malachite_peer_id | default('') | length > 0
+      - xian_malachite_runtime_dir is match('^/')
+
+- name: Verify the prepared home and trusted release
+  ansible.builtin.import_tasks: verify_release.yml
+  when: xian_malachite_action in ['deploy', 'restart']
+
+- name: Create the Malachite runtime directory
+  ansible.builtin.file:
+    path: "{{ xian_malachite_runtime_dir }}"
+    state: directory
+    mode: "0700"
+  when: xian_malachite_action == 'deploy'
+
+- name: Render the Malachite runtime
+  ansible.builtin.template:
+    src: docker-compose.yml.j2
+    dest: "{{ xian_malachite_runtime_dir }}/docker-compose.yml"
+    mode: "0600"
+  when: xian_malachite_action == 'deploy'
+
+- name: Check that the installed Compose file references the trusted image
+  ansible.builtin.command:
+    argv: [docker, compose, config, --images]
+    chdir: "{{ xian_malachite_runtime_dir }}"
+  register: xian_malachite_installed_images
+  changed_when: false
+  failed_when: >-
+    xian_malachite_installed_images.rc != 0 or
+    xian_malachite_installed_images.stdout != xian_malachite_image
+  when: xian_malachite_action == 'restart'
+
+- name: Resolve the installed Malachite container
+  ansible.builtin.command:
+    argv: [docker, compose, ps, --all, --quiet, node]
+    chdir: "{{ xian_malachite_runtime_dir }}"
+  register: xian_malachite_installed_container
+  changed_when: false
+  when: xian_malachite_action == 'restart'
+
+- name: Inspect the installed Malachite container
+  ansible.builtin.command:
+    argv: [docker, inspect, "{{ xian_malachite_installed_container.stdout }}"]
+  register: xian_malachite_container_inspect
+  changed_when: false
+  when: xian_malachite_action == 'restart'
+
+- name: Match the installed container to the trusted image and prepared home
+  ansible.builtin.assert:
+    that:
+      - xian_malachite_container.Config.Image == xian_malachite_image
+      - xian_malachite_home in (xian_malachite_container.Mounts | map(attribute='Source'))
+  vars:
+    xian_malachite_container: "{{ xian_malachite_container_inspect.stdout | from_json | first }}"
+  when: xian_malachite_action == 'restart'
+
+- name: Apply the requested Malachite lifecycle operation
+  ansible.builtin.command:
+    argv: "{{ ['docker', 'compose'] + xian_malachite_compose_args[xian_malachite_action] }}"
+    chdir: "{{ xian_malachite_runtime_dir }}"
+  changed_when: true
+  when: xian_malachite_action != 'status'
+  vars:
+    xian_malachite_compose_args:
+      deploy: [up, -d, --pull, never]
+      restart: [restart]
+      stop: [down]
+
+- name: Verify Malachite RPC is on the expected chain and caught up
+  ansible.builtin.uri:
+    url: http://127.0.0.1:26657/status
+    timeout: 2
+  register: xian_malachite_status
+  until: >-
+    xian_malachite_status.status | default(0) == 200 and
+    xian_malachite_status.json.result.node_info.network | default('') == xian_malachite_chain_id and
+    xian_malachite_status.json.result.node_info.id | default('') == xian_malachite_peer_id and
+    xian_malachite_status.json.result.node_info.version | default('') is match('^xian-malachite/') and
+    xian_malachite_status.json.result.sync_info.latest_block_height | default(0) | int > 0 and
+    not (xian_malachite_status.json.result.sync_info.catching_up | default(true) | bool)
+  retries: 45
+  delay: 2
+  when: xian_malachite_action != 'stop'
+
+- name: Report Malachite committed progress
+  ansible.builtin.debug:
+    msg: "{{ xian_malachite_status.json.result.sync_info }}"
+  when: xian_malachite_action != 'stop'
+
+- name: Confirm the application and consensus stores agree
+  ansible.builtin.uri:
+    url: http://127.0.0.1:26657/ready
+    timeout: 2
+  register: xian_malachite_ready
+  until: xian_malachite_ready.status | default(0) == 200
+  retries: 15
+  delay: 2
+  when: xian_malachite_action != 'stop'
