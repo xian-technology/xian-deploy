@@ -8,7 +8,7 @@
       - xian_malachite_release_manifest_sha256 | default('') is match('^[0-9a-f]{64}$')
       - xian_malachite_signer_identity | default('') | length > 0
       - xian_malachite_signer_issuer | default('') | length > 0
-      - xian_malachite_private_ip | default('') is match('^(10[.]|172[.](1[6-9]|2[0-9]|3[01])[.]|192[.]168[.])')
+      - xian_malachite_private_ip | default('') is match('^' ~ xian_malachite_private_prefix)
 
 - name: Check the prepared genesis file bytes
   ansible.builtin.stat:
@@ -35,6 +35,8 @@
       - xian_malachite_config.get('p2p_addr') == ('/ip4/' ~ xian_malachite_private_ip ~ '/tcp/26656')
       - xian_malachite_config.get('mempool_addr') == (xian_malachite_private_ip ~ ':26658')
       - xian_malachite_config.get('metrics_addr') in [none, xian_malachite_private_ip ~ ':26660']
+      - xian_malachite_config.get('peers', []) | reject('match', '^/ip4/' ~ xian_malachite_private_prefix) | list | length == 0
+      - xian_malachite_config.get('mempool_peers', []) | reject('match', '^' ~ xian_malachite_private_prefix) | list | length == 0
   vars:
     xian_malachite_config: "{{ xian_malachite_config_json.content | b64decode | from_json }}"
 
@@ -80,6 +82,10 @@
       - --rm
       - --network
       - none
+      - --cap-drop
+      - ALL
+      - --security-opt
+      - no-new-privileges:true
       - --entrypoint
       - xian-malachite
       - -v

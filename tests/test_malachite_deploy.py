@@ -106,3 +106,10 @@ class MalachiteDeployTest(PlaybookTestCase):
         result = self.preflight(xian_malachite_release_manifest_sha256="c" * 64)
         self.assertNotEqual(result.returncode, 0)
         self.assertIn("xian_malachite_labels", result.stdout)
+
+    def test_rejects_a_relay_outside_the_private_peer_network(self):
+        destination = self.home / "node.json"
+        config = json.loads(destination.read_text())
+        config["mempool_peers"] = ["198.51.100.1:26658"]
+        destination.write_text(json.dumps(config))
+        self.assertPlayFailed(self.preflight(), "mempool_peers")
