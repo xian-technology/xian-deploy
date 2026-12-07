@@ -6,7 +6,7 @@ import os
 import subprocess
 import sys
 
-from ansible_harness import REPO_ROOT, PlaybookTestCase, requires_ansible
+from ansible_harness import REPO_ROOT, PlaybookTestCase, load_yaml, requires_ansible, run_play
 
 
 @requires_ansible
@@ -101,6 +101,33 @@ class MalachiteDeployTest(PlaybookTestCase):
 
     def test_accepts_signed_release_bound_to_prepared_replica(self):
         self.assertPlaySucceeded(self.preflight())
+
+    def test_dashboard_is_an_opt_in_loopback_service_using_the_verified_node_image(self):
+        source = REPO_ROOT / "roles/xian_malachite/templates/docker-compose.yml.j2"
+        rendered = self.workdir / "docker-compose.yml"
+        for dashboard_options in ({}, {"xian_malachite_dashboard": True}):
+            with self.subTest(dashboard_options=dashboard_options):
+                result = run_play(
+                    self.workdir,
+                    variables={**self.variables, **dashboard_options},
+                    tasks=[{"ansible.builtin.template": {"src": str(source), "dest": str(rendered)}}],
+                )
+                self.assertPlaySucceeded(result)
+                services = load_yaml(rendered)["services"]
+                if not dashboard_options:
+                    self.assertEqual(list(services), ["node"])
+                    continue
+
+                dashboard = services["dashboard"]
+                self.assertEqual(dashboard["image"], services["node"]["image"])
+                self.assertEqual(dashboard["network_mode"], "host")
+                self.assertEqual(dashboard["entrypoint"], ["xian-dashboard"])
+                self.assertEqual(dashboard["command"], [
+                    "--rpc-url", "http://127.0.0.1:26657", "--host", "127.0.0.1", "--port", "8080",
+                ])
+                self.assertNotIn("volumes", dashboard)
+                self.assertNotIn("ports", dashboard)
+                self.assertTrue(dashboard["read_only"])
 
     def test_rejects_an_image_from_the_wrong_manifest(self):
         result = self.preflight(xian_malachite_release_manifest_sha256="c" * 64)

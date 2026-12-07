@@ -19,3 +19,22 @@ services:
       options:
         max-size: "50m"
         max-file: "5"
+{% if xian_malachite_dashboard | default(false) | bool %}
+  dashboard:
+    image: {{ xian_malachite_image | to_json }}
+    network_mode: host
+    entrypoint: [xian-dashboard]
+    command: [--rpc-url, "http://127.0.0.1:26657", --host, "127.0.0.1", --port, "8080"]
+    depends_on: [node]
+    restart: always
+    read_only: true
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+    logging:
+      driver: local
+      options:
+        max-size: "10m"
+        max-file: "3"
+{% endif %}

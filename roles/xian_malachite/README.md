@@ -26,6 +26,7 @@ Set these variables in the private inventory for each host.
 | `xian_malachite_private_ip` | This host's RFC 1918 peer interface |
 | `xian_malachite_peer_id` | Public networking identity from preparation |
 | `xian_malachite_validator_address` | Approved public consensus address on validator hosts. Omit on replicas. |
+| `xian_malachite_dashboard` | Optional. Set to `true` to serve the dashboard and block explorer at `http://127.0.0.1:8080`. |
 
 ```bash
 ansible-playbook -i "$INVENTORY" playbooks/malachite.yml -e xian_malachite_action=deploy
@@ -36,6 +37,10 @@ Deploy the initial validator group together so consensus can reach quorum.
 Use `restart` for one-host-at-a-time restarts with a readiness check between
 hosts. Use `stop` to stop the selected hosts while retaining each home. Protect
 the validator's private key, signing journal and consensus WAL together.
+
+Run `deploy` after changing the optional dashboard setting. The dashboard
+uses the same verified image and queries the node over loopback. Indexed event
+and address histories require BDS on that node.
 
 Run checkpoint operations using the same approved image while the selected
 home's Compose service is stopped. The exporter writes public certified

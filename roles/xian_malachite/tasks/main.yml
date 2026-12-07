@@ -33,7 +33,7 @@
   changed_when: false
   failed_when: >-
     xian_malachite_installed_images.rc != 0 or
-    xian_malachite_installed_images.stdout != xian_malachite_image
+    (xian_malachite_installed_images.stdout_lines | unique | list) != [xian_malachite_image]
   when: xian_malachite_action == 'restart'
 
 - name: Resolve the installed Malachite container
@@ -68,7 +68,7 @@
   when: xian_malachite_action != 'status'
   vars:
     xian_malachite_compose_args:
-      deploy: [up, -d, --pull, never]
+      deploy: [up, -d, --pull, never, --remove-orphans]
       restart: [restart]
       stop: [down]
 
@@ -102,3 +102,18 @@
   retries: 15
   delay: 2
   when: xian_malachite_action != 'stop'
+
+- name: Confirm the optional dashboard is serving the expected node
+  ansible.builtin.uri:
+    url: http://127.0.0.1:8080/api/status
+    timeout: 2
+  register: xian_malachite_dashboard_status
+  until: >-
+    xian_malachite_dashboard_status.status | default(0) == 200 and
+    xian_malachite_dashboard_status.json.node_info.id | default('') == xian_malachite_peer_id and
+    xian_malachite_dashboard_status.json.node_info.network | default('') == xian_malachite_chain_id
+  retries: 15
+  delay: 2
+  when:
+    - xian_malachite_action != 'stop'
+    - xian_malachite_dashboard | default(false) | bool
