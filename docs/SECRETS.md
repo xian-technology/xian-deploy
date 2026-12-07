@@ -35,8 +35,9 @@ vars_files:
 ```
 
 When BDS is enabled, set `xian_bds_password` from a vault or secret manager.
-The `stop.yml` and `status.yml` playbooks can use the installed runtime without
-loading the BDS password into Ansible.
+The `stop.yml`, `restart.yml`, `status.yml`, `health.yml`, and `smoke.yml`
+playbooks use the installed runtime without loading the BDS password into
+Ansible. Snapshot restore checks the password before stopping the runtime.
 The deploy role rejects empty or weak example passwords and writes the value to
 one file,
 `xian_runtime_secret_dir/bds-password` (directory mode `0700`, file mode

@@ -14,6 +14,10 @@
       - xian_runtime_action in ["deploy", "stop", "restart", "status"]
     fail_msg: Run the xian_profile role before xian_runtime and set a valid runtime action.
 
+- name: Check credentials before writing the BDS secret
+  ansible.builtin.import_tasks: check_bds_password.yml
+  when: xian_runtime_action == 'deploy'
+
 - name: Resolve BDS RPC URL
   ansible.builtin.set_fact:
     xian_effective_bds_rpc_url: >-

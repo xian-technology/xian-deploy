@@ -359,25 +359,6 @@
       - xian_alertmanager_targets | select('match', '^[^\\s:/]+:[0-9]+$') | list | length == xian_alertmanager_targets | length
     fail_msg: xian_alertmanager_targets must be a list of host:port strings, for example ["alertmanager.ops.internal:9093"].
 
-- name: Validate BDS deployment password
-  vars:
-    xian_weak_bds_passwords:
-      - xian
-      - password
-      - postgres
-      - changeme
-      - change-me
-      - example
-      - secret
-  ansible.builtin.assert:
-    that:
-      - xian_bds_password | length > 0
-      - (xian_bds_password | lower) not in xian_weak_bds_passwords
-    fail_msg: BDS deployments must provide a non-empty password that is not a weak example value.
-  when:
-    - xian_bds_enabled | bool
-    - (xian_runtime_action | default('deploy')) not in ['stop', 'status']
-
 - name: Validate derived profile runtime settings
   vars:
     xian_loopback_bind_hosts:

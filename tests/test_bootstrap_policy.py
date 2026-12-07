@@ -78,6 +78,50 @@ class BootstrapPolicyTest(PlaybookTestCase):
                     self.assertEqual(invocation[0], "compose")
                     self.assertEqual(invocation[-1], compose_action)
 
+    def test_restart_reuses_the_installed_bds_secret(self):
+        profile_path = self.workdir / "profile.json"
+        profile = canonical_profile()
+        profile["services"]["bds"]["enabled"] = True
+        profile_path.write_text(json.dumps(profile))
+        home = self.workdir / "node"
+        (home / "config").mkdir(parents=True)
+        (home / "config/config.toml").write_text("[statesync]\nenable = false\n")
+        with self.fake_docker() as calls:
+            result = self.entrypoint(
+                "restart.yml",
+                variables={
+                    "xian_node_profile": str(profile_path),
+                    "xian_cometbft_home": str(home),
+                    "xian_project_name": "test-bds-restart",
+                    "xian_deploy_root": str(self.workdir / "deploy"),
+                },
+            )
+            self.assertPlaySucceeded(result)
+
+        invocation = json.loads(calls.read_text().splitlines()[-1])
+        self.assertEqual(invocation[0], "compose")
+        self.assertEqual(invocation[-1], "restart")
+
+    def test_snapshot_restore_requires_the_bds_secret_before_stopping(self):
+        profile_path = self.workdir / "profile.json"
+        profile = canonical_profile(
+            snapshot_url="https://snapshots.example/manifest.json",
+            snapshot_signing_keys=["c" * 64],
+        )
+        profile["services"]["bds"]["enabled"] = True
+        profile_path.write_text(json.dumps(profile))
+        with self.fake_docker() as calls:
+            result = self.entrypoint(
+                "restore-network-snapshot.yml",
+                variables={
+                    "xian_node_profile": str(profile_path),
+                    "xian_deploy_root": str(self.workdir / "deploy"),
+                },
+            )
+
+        self.assertPlayFailed(result, "BDS deployments must provide a non-empty password")
+        self.assertFalse(calls.exists())
+
     @contextmanager
     def fake_docker(self):
         executable_dir = self.workdir / "bin"

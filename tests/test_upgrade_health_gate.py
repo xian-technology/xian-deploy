@@ -49,6 +49,7 @@ def status(catching_up: bool) -> dict:
 class UpgradeHealthGateTest(PlaybookTestCase):
     def gate(self, responses: list[dict | None], *, url: str | None = None):
         server = rpc_server(responses)
+        self.addCleanup(server.server_close)
         self.addCleanup(server.shutdown)
         port = server.server_address[1]
         return run_play(

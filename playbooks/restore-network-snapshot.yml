@@ -17,6 +17,11 @@
         name: xian_profile
         tasks_from: network_snapshot
 
+    - name: Check credentials before stopping the node for restore
+      ansible.builtin.include_role:
+        name: xian_runtime
+        tasks_from: check_bds_password
+
     - name: Check the installed private transport requirement
       ansible.builtin.include_role:
         name: xian_runtime
