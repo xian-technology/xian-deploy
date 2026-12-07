@@ -1,0 +1,35 @@
+---
+- name: Install and enable Chrony on the validator host
+  when:
+    - xian_malachite_action == 'deploy'
+    - xian_malachite_manage_chrony | default(false) | bool
+  block:
+    - name: Install Chrony without removing existing packages
+      ansible.builtin.apt:
+        name: chrony
+        state: present
+        update_cache: true
+        cache_valid_time: 3600
+        fail_on_autoremove: true
+
+    - name: Start Chrony at boot
+      ansible.builtin.systemd_service:
+        name: chrony
+        enabled: true
+        state: started
+
+- name: Confirm the validator host clock is synchronized to UTC
+  ansible.builtin.script:
+    cmd: check_clock.py
+    executable: /usr/bin/python3
+  register: xian_malachite_clock
+  changed_when: false
+  until: xian_malachite_clock.rc | default(1) == 0
+  retries: >-
+    {{ 12 if xian_malachite_action == 'deploy'
+       and (xian_malachite_manage_chrony | default(false) | bool) else 0 }}
+  delay: 5
+
+- name: Report estimated validator clock error
+  ansible.builtin.debug:
+    msg: "{{ xian_malachite_clock.stdout | trim }}"

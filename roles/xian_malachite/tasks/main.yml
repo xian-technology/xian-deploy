@@ -11,6 +11,12 @@
   ansible.builtin.import_tasks: verify_release.yml
   when: xian_malachite_action in ['deploy', 'restart']
 
+- name: Verify validator host clock synchronization
+  ansible.builtin.import_tasks: clock.yml
+  when:
+    - xian_malachite_action != 'stop'
+    - xian_malachite_validator_address | default(none) is not none
+
 - name: Create the Malachite runtime directory
   ansible.builtin.file:
     path: "{{ xian_malachite_runtime_dir }}"

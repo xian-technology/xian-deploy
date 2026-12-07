@@ -50,7 +50,9 @@ class MalachiteDeployTest(PlaybookTestCase):
             "}}}]))\n"
             "elif args[:4] == ['run', '--rm', '--network', 'none']:\n"
             "    assert args[-3:] == ['--config', '/var/lib/xian/malachite/node.json', 'check-config']\n"
-            "    print(json.dumps({'chain_id': 'rehearsal', 'peer_id': 'peer', 'validator_address': None}))\n"
+            f"    config = json.load(open({str(self.home / 'node.json')!r}))\n"
+            "    address = 'validator' if config.get('validator_key') else None\n"
+            "    print(json.dumps({'chain_id': 'rehearsal', 'peer_id': 'peer', 'validator_address': address}))\n"
             "else:\n"
             "    raise SystemExit(2)\n",
         )
@@ -72,7 +74,7 @@ class MalachiteDeployTest(PlaybookTestCase):
         executable.write_text(f"#!{sys.executable}\n{source}")
         executable.chmod(0o700)
 
-    def preflight(self, **overrides):
+    def preflight(self, *, tasks_from="verify_release.yml", **overrides):
         playbook = self.workdir / "verify.yml"
         playbook.write_text(json.dumps([{
             "hosts": "localhost",
@@ -82,7 +84,7 @@ class MalachiteDeployTest(PlaybookTestCase):
             "tasks": [{
                 "ansible.builtin.import_role": {
                     "name": "xian_malachite",
-                    "tasks_from": "verify_release.yml",
+                    "tasks_from": tasks_from,
                 },
             }],
         }]))
@@ -101,6 +103,52 @@ class MalachiteDeployTest(PlaybookTestCase):
 
     def test_accepts_signed_release_bound_to_prepared_replica(self):
         self.assertPlaySucceeded(self.preflight())
+
+    def test_refuses_to_start_validator_without_an_external_clock_source(self):
+        destination = self.home / "node.json"
+        config = json.loads(destination.read_text())
+        config["validator_key"] = "validator.key"
+        destination.write_text(json.dumps(config))
+        self.write_clock_report("7F7F0101,,10,1,0,0,0,0,0,0,0,0,64,Normal")
+        runtime = self.workdir / "runtime"
+        result = self.preflight(
+            tasks_from="main.yml",
+            xian_malachite_runtime_dir=str(runtime),
+            xian_malachite_validator_address="validator",
+        )
+        self.assertPlayFailed(result, "external time source")
+        self.assertFalse(runtime.exists())
+
+    def test_validator_clock_counts_offset_and_source_uncertainty(self):
+        self.write_clock_report("C0000201,192.0.2.1,2,1,-0.05,0,0,0,0,0,0.2,0.11,64,Normal")
+        self.assertPlayFailed(
+            self.preflight(tasks_from="clock.yml"), "estimated clock error 0.260 seconds"
+        )
+
+    def test_validator_clock_accepts_the_limit_and_reports_the_error(self):
+        self.write_clock_report("C0000201,192.0.2.1,2,1,-0.0625,0,0,0,0,0,0.125,0.125,64,Normal")
+        result = self.preflight(tasks_from="clock.yml")
+        self.assertPlaySucceeded(result)
+        self.assertIn("estimated clock error 0.250 seconds", result.stdout)
+
+    def test_validator_clock_rejects_unreliable_tracking_reports(self):
+        for correction, dispersion, leap, message in (
+            ("0", "0", "Not synchronised", "Chrony is not synchronized"),
+            ("nan", "0", "Normal", "invalid Chrony clock uncertainty"),
+        ):
+            with self.subTest(correction=correction, leap=leap):
+                self.write_clock_report(
+                    f"C0000201,192.0.2.1,2,1,{correction},0,0,0,0,0,0,{dispersion},64,{leap}"
+                )
+                self.assertPlayFailed(self.preflight(tasks_from="clock.yml"), message)
+
+    def write_clock_report(self, report):
+        self.write_stub(
+            "chronyc",
+            "import sys\n"
+            "assert sys.argv[1:] == ['-n', '-c', 'tracking']\n"
+            f"print({report!r})\n",
+        )
 
     def test_dashboard_is_an_opt_in_loopback_service_using_the_verified_node_image(self):
         source = REPO_ROOT / "roles/xian_malachite/templates/docker-compose.yml.j2"
