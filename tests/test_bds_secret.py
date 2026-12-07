@@ -27,6 +27,11 @@ def bds_profile() -> dict:
 
 @requires_ansible
 class BdsSecretTest(PlaybookTestCase):
+    def test_bds_deploy_requires_a_nonempty_password(self) -> None:
+        result = run_play(self.workdir, profile=bds_profile(), variables={}, tasks=[])
+
+        self.assertPlayFailed(result, "BDS deployments must provide a non-empty password")
+
     def render_compose(self) -> dict:
         import yaml  # ansible-core depends on PyYAML
 

@@ -359,7 +359,7 @@
       - xian_alertmanager_targets | select('match', '^[^\\s:/]+:[0-9]+$') | list | length == xian_alertmanager_targets | length
     fail_msg: xian_alertmanager_targets must be a list of host:port strings, for example ["alertmanager.ops.internal:9093"].
 
-- name: Validate derived profile runtime settings
+- name: Validate BDS deployment password
   vars:
     xian_weak_bds_passwords:
       - xian
@@ -369,6 +369,17 @@
       - change-me
       - example
       - secret
+  ansible.builtin.assert:
+    that:
+      - xian_bds_password | length > 0
+      - (xian_bds_password | lower) not in xian_weak_bds_passwords
+    fail_msg: BDS deployments must provide a non-empty password that is not a weak example value.
+  when:
+    - xian_bds_enabled | bool
+    - (xian_runtime_action | default('deploy')) not in ['stop', 'status']
+
+- name: Validate derived profile runtime settings
+  vars:
     xian_loopback_bind_hosts:
       - "127.0.0.1"
       - "localhost"
@@ -395,8 +406,6 @@
   ansible.builtin.assert:
     that:
       - "not (xian_bds_enabled | bool) or (xian_bds_dsn | length > 0) or ((xian_bds_host | length > 0) and (xian_bds_database | length > 0) and (xian_bds_user | length > 0))"
-      - "not (xian_bds_enabled | bool) or (xian_bds_password | length > 0)"
-      - "not (xian_bds_enabled | bool) or ((xian_bds_password | lower) not in xian_weak_bds_passwords)"
       - "(xian_validator_private_key_hex | length == 0) or (xian_validator_private_key_hex is match('^[0-9a-fA-F]{64}$'))"
       - >-
         not (xian_monitoring_enabled | bool)
@@ -425,8 +434,7 @@
     fail_msg: >-
       The node profile produced an invalid remote runtime. Check the profile
       services, BDS deployment bindings,
-      and validator key material. BDS deployments must
-      provide a non-empty password that is not a weak example value. Public
+      and validator key material. Public
       monitoring binds require xian_public_monitoring_enabled=true and
       xian_monitoring_public_auth_confirmed=true. Shared-network or otherwise
       strict production deployments must use digest-pinned Postgres,

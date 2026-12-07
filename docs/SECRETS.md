@@ -35,8 +35,10 @@ vars_files:
 ```
 
 When BDS is enabled, set `xian_bds_password` from a vault or secret manager.
-It is the only place the BDS password lives. The deploy role rejects empty or
-weak example passwords and writes the value to one file,
+The `stop.yml` and `status.yml` playbooks can use the installed runtime without
+loading the BDS password into Ansible.
+The deploy role rejects empty or weak example passwords and writes the value to
+one file,
 `xian_runtime_secret_dir/bds-password` (directory mode `0700`, file mode
 `0600`). Compose mounts that file as the secret
 `/run/secrets/xian_bds_password` into Postgres (`POSTGRES_PASSWORD_FILE`) and

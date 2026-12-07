@@ -59,7 +59,9 @@ class BootstrapPolicyTest(PlaybookTestCase):
 
     def test_stop_and_status_entrypoints_control_runtime(self):
         profile_path = self.workdir / "profile.json"
-        profile_path.write_text(json.dumps(canonical_profile()))
+        profile = canonical_profile()
+        profile["services"]["bds"]["enabled"] = True
+        profile_path.write_text(json.dumps(profile))
         with self.fake_docker() as calls:
             for command, compose_action in (("stop", "down"), ("status", "ps")):
                 with self.subTest(command=command):
