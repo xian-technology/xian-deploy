@@ -1,0 +1,43 @@
+---
+- name: Check that the installed Compose file references the trusted image
+  ansible.builtin.command:
+    argv: "{{ xian_malachite_compose_command + ['config', '--images'] }}"
+    chdir: "{{ xian_malachite_runtime_dir }}"
+  register: xian_malachite_installed_images
+  changed_when: false
+  failed_when: >-
+    xian_malachite_installed_images.rc != 0 or
+    (xian_malachite_installed_images.stdout_lines | unique | list) != [xian_malachite_image]
+
+- name: Resolve the installed Malachite container
+  ansible.builtin.command:
+    argv: "{{ xian_malachite_compose_command + ['ps', '--all', '--quiet', 'node'] }}"
+    chdir: "{{ xian_malachite_runtime_dir }}"
+  register: xian_malachite_installed_container
+  changed_when: false
+
+- name: Inspect the installed Malachite container
+  ansible.builtin.command:
+    argv: [docker, inspect, "{{ xian_malachite_installed_container.stdout }}"]
+  register: xian_malachite_container_inspect
+  changed_when: false
+
+- name: Match the installed container to the trusted image and prepared home
+  ansible.builtin.assert:
+    that:
+      - xian_malachite_container.Config.Image == xian_malachite_image
+      - xian_malachite_home_mounts | length == 1
+      - xian_malachite_runtime_mounts | length == 1
+  vars:
+    xian_malachite_container: "{{ xian_malachite_container_inspect.stdout | from_json | first }}"
+    xian_malachite_runtime_mounts: >-
+      {{ xian_malachite_container.Mounts
+         | selectattr('Destination', 'match', '^/var/lib/xian/malachite(/|$)')
+         | list }}
+    xian_malachite_home_mounts: >-
+      {{ xian_malachite_runtime_mounts
+         | selectattr('Type', 'eq', 'bind')
+         | selectattr('Source', 'eq', xian_malachite_home)
+         | selectattr('Destination', 'eq', '/var/lib/xian/malachite')
+         | selectattr('RW', 'eq', true)
+         | list }}

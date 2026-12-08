@@ -10,22 +10,18 @@
       - xian_malachite_signer_issuer | default('') | length > 0
       - xian_malachite_private_ip | default('') is match('^' ~ xian_malachite_private_prefix)
 
-- name: Check the prepared genesis file bytes
-  ansible.builtin.stat:
-    path: "{{ xian_malachite_home }}/app/config/genesis.json"
-    checksum_algorithm: sha256
-  register: xian_malachite_genesis
-
-- name: Read the prepared Malachite node configuration
-  ansible.builtin.slurp:
-    src: "{{ xian_malachite_home }}/node.json"
-  register: xian_malachite_config_json
+- name: Read the prepared node configuration and checksum its genesis
+  ansible.builtin.script:
+    cmd: "read_prepared_home.py {{ xian_malachite_home | quote }}"
+    executable: /usr/bin/python3
+  register: xian_malachite_prepared_home
+  changed_when: false
   no_log: true
 
 - name: Confirm the home layout and approved listener addresses
   ansible.builtin.assert:
     that:
-      - xian_malachite_genesis.stat.checksum | default('') == xian_malachite_genesis_sha256
+      - xian_malachite_home_metadata.genesis_sha256 == xian_malachite_genesis_sha256
       - xian_malachite_config.get('genesis_path') == 'app/config/genesis.json'
       - xian_malachite_config.get('abci_addr') == '/run/xian/malachite.sock'
       - xian_malachite_config.get('data_dir') == 'consensus'
@@ -38,7 +34,8 @@
       - xian_malachite_config.get('peers', []) | reject('match', '^/ip4/' ~ xian_malachite_private_prefix) | list | length == 0
       - xian_malachite_config.get('mempool_peers', []) | reject('match', '^' ~ xian_malachite_private_prefix) | list | length == 0
   vars:
-    xian_malachite_config: "{{ xian_malachite_config_json.content | b64decode | from_json }}"
+    xian_malachite_home_metadata: "{{ xian_malachite_prepared_home.stdout | from_json }}"
+    xian_malachite_config: "{{ xian_malachite_home_metadata.config }}"
 
 - name: Verify the release image signature on the controller
   ansible.builtin.command:
@@ -76,6 +73,7 @@
 
 - name: Validate the prepared home with the pinned production binary
   ansible.builtin.command:
+    expand_argument_vars: false
     argv:
       - docker
       - run
@@ -88,8 +86,9 @@
       - no-new-privileges:true
       - --entrypoint
       - xian-malachite
-      - -v
-      - "{{ xian_malachite_home }}:/var/lib/xian/malachite:ro"
+      - --mount
+      - >-
+        type=bind,"source={{ xian_malachite_home | replace('"', '""') }}",target=/var/lib/xian/malachite,readonly
       - "{{ xian_malachite_image }}"
       - --config
       - /var/lib/xian/malachite/node.json

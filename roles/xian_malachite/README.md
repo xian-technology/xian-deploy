@@ -36,8 +36,10 @@ ansible-playbook -i "$INVENTORY" playbooks/malachite.yml -e xian_malachite_actio
 
 Deploy the initial validator group together so consensus can reach quorum.
 Use `restart` for one-host-at-a-time restarts with a readiness check between
-hosts. Use `stop` to stop the selected hosts while retaining each home. Protect
-the validator's private key, signing journal and consensus WAL together.
+hosts. The playbook selects its rendered Compose file explicitly. Before a
+restart, it verifies the installed node's writable prepared-home mount. Use
+`stop` to stop the selected hosts while retaining each home. Protect the
+validator's private key, signing journal and consensus WAL together.
 
 ### Validator clock
 

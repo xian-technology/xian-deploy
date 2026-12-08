@@ -3,6 +3,7 @@
 import hashlib
 import json
 import os
+import shutil
 import subprocess
 import sys
 
@@ -13,7 +14,7 @@ from ansible_harness import REPO_ROOT, PlaybookTestCase, load_yaml, requires_ans
 class MalachiteDeployTest(PlaybookTestCase):
     def setUp(self):
         super().setUp()
-        self.home = self.workdir / "home"
+        self.home = self.workdir / '$MALACHITE_TEST_HOME:literal,"quoted"'
         application_config = self.home / "app" / "config"
         application_config.mkdir(parents=True)
         genesis = application_config / "genesis.json"
@@ -39,7 +40,7 @@ class MalachiteDeployTest(PlaybookTestCase):
         )
         self.write_stub(
             "docker",
-            "import json, sys\n"
+            "import csv, json, sys\n"
             "args = sys.argv[1:]\n"
             f"if args == ['pull', {self.image!r}]:\n"
             "    print('pulled')\n"
@@ -50,6 +51,9 @@ class MalachiteDeployTest(PlaybookTestCase):
             "}}}]))\n"
             "elif args[:4] == ['run', '--rm', '--network', 'none']:\n"
             "    assert args[-3:] == ['--config', '/var/lib/xian/malachite/node.json', 'check-config']\n"
+            "    mount, = csv.reader([args[args.index('--mount') + 1]])\n"
+            f"    assert mount == ['type=bind', {'source=' + str(self.home)!r}, "
+            "'target=/var/lib/xian/malachite', 'readonly']\n"
             f"    config = json.load(open({str(self.home / 'node.json')!r}))\n"
             "    address = 'validator' if config.get('validator_key') else None\n"
             "    print(json.dumps({'chain_id': 'rehearsal', 'peer_id': 'peer', 'validator_address': address}))\n"
@@ -95,6 +99,7 @@ class MalachiteDeployTest(PlaybookTestCase):
                 **os.environ,
                 "ANSIBLE_CONFIG": str(REPO_ROOT / "ansible.cfg"),
                 "PATH": f"{self.binary_dir}{os.pathsep}{os.environ['PATH']}",
+                "MALACHITE_TEST_HOME": "other",
             },
             check=False,
             capture_output=True,
@@ -103,6 +108,12 @@ class MalachiteDeployTest(PlaybookTestCase):
 
     def test_accepts_signed_release_bound_to_prepared_replica(self):
         self.assertPlaySucceeded(self.preflight())
+
+    def test_rejects_a_mismatched_prepared_genesis(self):
+        self.assertPlayFailed(
+            self.preflight(xian_malachite_genesis_sha256="d" * 64),
+            "xian_malachite_home_metadata.genesis_sha256",
+        )
 
     def test_refuses_to_start_validator_without_an_external_clock_source(self):
         destination = self.home / "node.json"
@@ -176,6 +187,66 @@ class MalachiteDeployTest(PlaybookTestCase):
                 self.assertNotIn("volumes", dashboard)
                 self.assertNotIn("ports", dashboard)
                 self.assertTrue(dashboard["read_only"])
+
+    def test_compose_preserves_dollars_in_the_verified_home_path(self):
+        docker = shutil.which("docker")
+        if not docker or subprocess.run([docker, "compose", "version"], capture_output=True).returncode:
+            self.skipTest("Docker Compose is required to resolve the rendered project")
+        source = REPO_ROOT / "roles/xian_malachite/templates/docker-compose.yml.j2"
+        rendered = self.workdir / "docker-compose.yml"
+        home = self.workdir / "$MALACHITE_TEST_HOME"
+        self.assertPlaySucceeded(run_play(
+            self.workdir,
+            variables={**self.variables, "xian_malachite_home": str(home)},
+            tasks=[{"ansible.builtin.template": {"src": str(source), "dest": str(rendered)}}],
+        ))
+        result = subprocess.run(
+            [docker, "compose", "-f", str(rendered), "config", "--format", "json"],
+            env={**os.environ, "MALACHITE_TEST_HOME": "other"},
+            capture_output=True,
+            text=True,
+            check=True,
+        )
+        configured = json.loads(result.stdout)["services"]["node"]["volumes"][0]["source"]
+        # Compose versions that emit reusable configuration escape literal dollars again.
+        self.assertEqual(configured.replace("$$", "$"), str(home))
+
+    def restart_target(self, *, destination="/var/lib/xian/malachite", writable=True, overlay=False):
+        runtime = self.workdir / "runtime"
+        runtime.mkdir(exist_ok=True)
+        installed = [{
+            "Config": {"Image": self.image},
+            "Mounts": [{
+                "Type": "bind", "Source": str(self.home), "Destination": destination, "RW": writable,
+            }],
+        }]
+        if overlay:
+            installed[0]["Mounts"].append({
+                "Type": "bind", "Source": str(self.workdir / "other-config"),
+                "Destination": "/var/lib/xian/malachite/app/config", "RW": True,
+            })
+        self.write_stub(
+            "docker",
+            "import sys\n"
+            "args = sys.argv[1:]\n"
+            "compose = ['compose', '--file', 'docker-compose.yml']\n"
+            "if args == compose + ['config', '--images']:\n"
+            f"    print({self.image!r})\n"
+            "elif args == compose + ['ps', '--all', '--quiet', 'node']:\n"
+            "    print('node-cid')\n"
+            "elif args == ['inspect', 'node-cid']:\n"
+            f"    print({json.dumps(installed)!r})\n"
+            "else:\n"
+            "    raise SystemExit(2)\n",
+        )
+        return self.preflight(tasks_from="restart_target.yml", xian_malachite_runtime_dir=str(runtime))
+
+    def test_restart_requires_home_bound_writable_to_runtime_destination(self):
+        self.assertPlaySucceeded(self.restart_target())
+        for overrides in ({"destination": "/unused"}, {"writable": False}):
+            with self.subTest(overrides=overrides):
+                self.assertPlayFailed(self.restart_target(**overrides), "xian_malachite_home_mounts")
+        self.assertPlayFailed(self.restart_target(overlay=True), "xian_malachite_runtime_mounts")
 
     def test_rejects_an_image_from_the_wrong_manifest(self):
         result = self.preflight(xian_malachite_release_manifest_sha256="c" * 64)

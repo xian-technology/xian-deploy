@@ -10,7 +10,7 @@ services:
       - ALL
     volumes:
       - type: bind
-        source: {{ xian_malachite_home | to_json }}
+        source: {{ xian_malachite_home | replace('$', '$$') | to_json }}
         target: /var/lib/xian/malachite
         bind:
           create_host_path: false

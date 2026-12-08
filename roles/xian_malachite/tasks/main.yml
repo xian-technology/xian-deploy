@@ -31,44 +31,13 @@
     mode: "0600"
   when: xian_malachite_action == 'deploy'
 
-- name: Check that the installed Compose file references the trusted image
-  ansible.builtin.command:
-    argv: [docker, compose, config, --images]
-    chdir: "{{ xian_malachite_runtime_dir }}"
-  register: xian_malachite_installed_images
-  changed_when: false
-  failed_when: >-
-    xian_malachite_installed_images.rc != 0 or
-    (xian_malachite_installed_images.stdout_lines | unique | list) != [xian_malachite_image]
-  when: xian_malachite_action == 'restart'
-
-- name: Resolve the installed Malachite container
-  ansible.builtin.command:
-    argv: [docker, compose, ps, --all, --quiet, node]
-    chdir: "{{ xian_malachite_runtime_dir }}"
-  register: xian_malachite_installed_container
-  changed_when: false
-  when: xian_malachite_action == 'restart'
-
-- name: Inspect the installed Malachite container
-  ansible.builtin.command:
-    argv: [docker, inspect, "{{ xian_malachite_installed_container.stdout }}"]
-  register: xian_malachite_container_inspect
-  changed_when: false
-  when: xian_malachite_action == 'restart'
-
-- name: Match the installed container to the trusted image and prepared home
-  ansible.builtin.assert:
-    that:
-      - xian_malachite_container.Config.Image == xian_malachite_image
-      - xian_malachite_home in (xian_malachite_container.Mounts | map(attribute='Source'))
-  vars:
-    xian_malachite_container: "{{ xian_malachite_container_inspect.stdout | from_json | first }}"
+- name: Verify the installed Malachite restart target
+  ansible.builtin.import_tasks: restart_target.yml
   when: xian_malachite_action == 'restart'
 
 - name: Apply the requested Malachite lifecycle operation
   ansible.builtin.command:
-    argv: "{{ ['docker', 'compose'] + xian_malachite_compose_args[xian_malachite_action] }}"
+    argv: "{{ xian_malachite_compose_command + xian_malachite_compose_args[xian_malachite_action] }}"
     chdir: "{{ xian_malachite_runtime_dir }}"
   changed_when: true
   when: xian_malachite_action != 'status'

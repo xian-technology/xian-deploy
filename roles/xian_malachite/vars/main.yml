@@ -1,2 +1,3 @@
 ---
 xian_malachite_private_prefix: "(10[.]|172[.](1[6-9]|2[0-9]|3[01])[.]|192[.]168[.])"
+xian_malachite_compose_command: [docker, compose, --file, docker-compose.yml]
