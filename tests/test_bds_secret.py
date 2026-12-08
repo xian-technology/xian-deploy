@@ -117,7 +117,7 @@ class BdsSecretTest(PlaybookTestCase):
         )
         result, _ = render_configure_wrapper(self.workdir, profile=profile)
 
-        self.assertPlayFailed(result, "unknown key(s): services.bds.password")
+        self.assertPlayFailed(result, "services.bds has unknown field(s): password")
 
 
 if __name__ == "__main__":

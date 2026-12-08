@@ -103,7 +103,7 @@ class NodeConfigurationTest(PlaybookTestCase):
                     tasks=[],
                     profile=canonical_profile(schema_version=version),
                 )
-                self.assertPlayFailed(result, "Provide a schema v1")
+                self.assertPlayFailed(result, "unsupported schema_version; expected JSON integer 1")
 
     def test_profile_fee_settings_are_rejected(self) -> None:
         profile = canonical_profile(tx_fee_mode="free_metered")
@@ -155,19 +155,19 @@ class NodeConfigurationTest(PlaybookTestCase):
             advanced={"cometbft": {}, "metrics": {}, "typo": {}}
         )
         result, _ = render_configure_wrapper(self.workdir, profile=profile)
-        self.assertPlayFailed(result, "Fix unknown")
+        self.assertPlayFailed(result, "advanced has unknown field(s): typo")
 
     def test_retired_relayer_service_is_rejected(self) -> None:
         profile = canonical_profile()
         profile["services"]["shielded_relayer"] = {"enabled": False}
         result, _ = render_configure_wrapper(self.workdir, profile=profile)
-        self.assertPlayFailed(result, "Fix unknown")
+        self.assertPlayFailed(result, "services has unknown field(s): shielded_relayer")
 
     def test_unknown_profile_keys_are_rejected_by_name(self) -> None:
         profile = canonical_profile(monitoring_profile="none")
         result, _ = render_configure_wrapper(self.workdir, profile=profile)
 
-        self.assertPlayFailed(result, "unknown key(s): monitoring_profile")
+        self.assertPlayFailed(result, "node profile has unknown field(s): monitoring_profile")
 
 
 @requires_ansible

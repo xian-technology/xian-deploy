@@ -20,8 +20,8 @@ Boundary:
 - deploy playbooks must not re-declare service posture that is already present in a node profile
 - stack-local IntentKit and DEX automation services must be disabled before
   remote deployment
-- an older node profile with a disabled shielded relayer remains usable.
-  Remove an enabled legacy relayer before deploying a current node
+- the shared profile schema rejects retired service keys. Regenerate profiles
+  that still carry the retired shielded relayer key
 
 Dependency direction:
 

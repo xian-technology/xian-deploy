@@ -130,6 +130,9 @@ boundary. A compromised host can run arbitrary software.
 
 ## Validation
 
+Keep `xian-meta` and `xian-stack` as sibling checkouts for the shared
+profile fixtures and runtime validation assets.
+
 ```bash
 make validate
 ```

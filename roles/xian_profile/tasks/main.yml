@@ -9,197 +9,58 @@
       xian_node_profile must point to a canonical node profile JSON file on
       the control machine.
 
-- name: Load node profile
+- name: Load and validate the node profile
   ansible.builtin.set_fact:
-    xian_profile: "{{ lookup('ansible.builtin.file', xian_node_profile) | from_json }}"
+    xian_profile: >-
+      {{ lookup('ansible.builtin.file', xian_node_profile) | from_json | xian_validate_node_profile }}
 
-- name: Validate canonical node profile shape
+- name: Require a complete registry profile for remote deployment
   ansible.builtin.assert:
     that:
-      - "xian_profile is mapping"
-      - "xian_profile.get('schema_version') is integer"
-      - "xian_profile.get('schema_version') == 1"
-      - "xian_profile.get('name') is string"
-      - "xian_profile.get('network') is string"
-      - "xian_profile.get('moniker') is string"
-      - "xian_profile.get('p2p') is mapping"
-      - "'services' in xian_profile"
-      - "xian_profile.get('services') is mapping"
-      - "'bds' in (xian_profile.get('services') | default({}, true))"
-      - "(xian_profile.get('services') | default({}, true)).get('bds', {}) is mapping"
-      - "'dashboard' in (xian_profile.get('services') | default({}, true))"
-      - "(xian_profile.get('services') | default({}, true)).get('dashboard', {}) is mapping"
-      - "'monitoring' in (xian_profile.get('services') | default({}, true))"
-      - "(xian_profile.get('services') | default({}, true)).get('monitoring', {}) is mapping"
-      - "'advanced' in xian_profile"
-      - "xian_profile.get('advanced') is mapping"
-      - "'cometbft' in (xian_profile.get('advanced') | default({}, true))"
-      - "(xian_profile.get('advanced') | default({}, true)).get('cometbft', {}) is mapping"
-      - "'metrics' in (xian_profile.get('advanced') | default({}, true))"
-      - "(xian_profile.get('advanced') | default({}, true)).get('metrics', {}) is mapping"
-      - "xian_profile.get('node_image_mode') == 'registry'"
-      - "(xian_profile.get('node_integrated_image') | default('', true) | length) > 0"
-      - "xian_profile.get('block_policy_mode') in ['on_demand', 'idle_interval', 'periodic']"
-      - "xian_profile.get('operator_profile') in ['local_development', 'shared_network']"
+      - xian_profile.get('p2p') is mapping
+      - xian_profile.get('services') is mapping
+      - (xian_profile.get('services') or {}).get('bds') is mapping
+      - (xian_profile.get('services') or {}).get('dashboard') is mapping
+      - (xian_profile.get('services') or {}).get('monitoring') is mapping
+      - xian_profile.get('advanced') is mapping
+      - (xian_profile.get('advanced') or {}).get('cometbft') is mapping
+      - (xian_profile.get('advanced') or {}).get('metrics') is mapping
+      - xian_profile.get('node_image_mode') == 'registry'
+      - xian_profile.get('block_policy_mode') is string
+      - xian_profile.get('operator_profile') is string
     fail_msg: >-
       Remote deployment uses node profiles directly. Provide a schema v1
       profile generated with node_image_mode=registry and complete
       services/advanced runtime sections.
 
-- name: Reject node-local fee settings
-  ansible.builtin.assert:
-    that:
-      - (xian_profile.keys() | list | intersect(['tx_fee_mode', 'max_tx_chi', 'max_block_chi']) | length) == 0
-    fail_msg: >-
-      The node profile must not set tx_fee_mode, max_tx_chi or max_block_chi:
-      the fee policy is chain state chosen at genesis. Set fee_policy in the
-      network manifest instead.
-
 - name: Extract node profile sections
   ansible.builtin.set_fact:
-    xian_profile_p2p: "{{ xian_profile.get('p2p', {}) }}"
-    xian_profile_services: "{{ xian_profile.get('services', {}) }}"
-    xian_profile_advanced: "{{ xian_profile.get('advanced', {}) }}"
+    xian_profile_p2p: "{{ xian_profile['p2p'] }}"
+    xian_profile_services: "{{ xian_profile['services'] }}"
+    xian_profile_advanced: "{{ xian_profile['advanced'] }}"
 
 - name: Extract service and advanced profile sections
   ansible.builtin.set_fact:
-    xian_profile_bds: "{{ xian_profile_services.get('bds', {}) }}"
-    xian_profile_dashboard: "{{ xian_profile_services.get('dashboard', {}) }}"
-    xian_profile_monitoring: "{{ xian_profile_services.get('monitoring', {}) }}"
-    xian_profile_cometbft: "{{ xian_profile_advanced.get('cometbft', {}) }}"
-    xian_profile_metrics: "{{ xian_profile_advanced.get('metrics', {}) }}"
+    xian_profile_bds: "{{ xian_profile_services['bds'] }}"
+    xian_profile_dashboard: "{{ xian_profile_services['dashboard'] }}"
+    xian_profile_monitoring: "{{ xian_profile_services['monitoring'] }}"
+    xian_profile_cometbft: "{{ xian_profile_advanced['cometbft'] }}"
+    xian_profile_metrics: "{{ xian_profile_advanced['metrics'] }}"
 
-- name: Reject unknown node profile keys
-  vars:
-    xian_profile_allowed_top_level_keys:
-      - schema_version
-      - name
-      - network
-      - moniker
-      - validator_key_ref
-      - node_image_mode
-      - node_integrated_image
-      - node_release_manifest
-      - stack_dir
-      - p2p
-      - genesis
-      - snapshot_url
-      - snapshot_signing_keys
-      - home
-      - pruning_enabled
-      - blocks_to_keep
-      - block_policy_mode
-      - block_policy_interval
-      - transaction_trace_logging
-      - app_log_level
-      - app_log_json
-      - app_log_rotation_hours
-      - app_log_retention_days
-      - app_log_max_file_mb
-      - app_log_max_total_mb
-      - simulation_enabled
-      - simulation_max_concurrency
-      - simulation_timeout_ms
-      - simulation_max_chi
-      - operator_profile
-      - services
-      - advanced
-    xian_profile_allowed_bds_keys:
-      - enabled
-      - dsn
-      - host
-      - port
-      - database
-      - user
-      - pool_min_size
-      - pool_max_size
-      - statement_timeout_ms
-      - acquire_timeout_ms
-      - application_name
-      - queue_max_size
-      - catchup_enabled
-      - catchup_poll_seconds
-      - rpc_url
-      - spool_dir
-      - spool_warn_entries
-      - spool_warn_bytes
-      - disk_free_warn_bytes
-    xian_profile_unknown_keys: >-
-      {{
-        (xian_profile.keys() | list | difference(xian_profile_allowed_top_level_keys) | sort)
-        + (xian_profile_bds.keys() | list | difference(xian_profile_allowed_bds_keys) | sort
-           | map('regex_replace', '^', 'services.bds.') | list)
-      }}
+- name: Validate remote deployment bindings
   ansible.builtin.assert:
     that:
-      - xian_profile_unknown_keys | length == 0
+      - not (xian_profile_services.get('intentkit') or {}).get('enabled', false)
+      - not (xian_profile_services.get('dex_automation') or {}).get('enabled', false)
+      - not xian_profile_bds.get('dsn')
+      - not xian_profile_bds.get('host')
+      - not xian_profile_bds.get('user')
+      - not xian_profile_bds.get('rpc_url')
+      - not xian_profile_bds.get('spool_dir')
+      - xian_profile_bds.get('database', 'xian') == 'xian'
+      - xian_profile_bds.get('port', 5432) == 5432
     fail_msg: >-
-      The node profile has unknown key(s): {{ xian_profile_unknown_keys | join(', ') }}.
-      Remove them or regenerate the profile with the current xian-cli.
-
-- name: Validate canonical node profile keys and deploy boundary
-  vars:
-    xian_profile_allowed_p2p_keys:
-      - seeds
-      - persistent_peers
-    xian_profile_allowed_service_keys:
-      - bds
-      - dashboard
-      - monitoring
-      - intentkit
-      - dex_automation
-    xian_profile_allowed_dashboard_keys:
-      - enabled
-      - host
-      - port
-    xian_profile_allowed_monitoring_keys:
-      - enabled
-    xian_profile_allowed_intentkit_keys:
-      - enabled
-      - network_id
-      - host
-      - port
-      - api_port
-    xian_profile_allowed_dex_automation_keys:
-      - enabled
-      - host
-      - port
-      - config
-    xian_profile_allowed_advanced_keys:
-      - cometbft
-      - metrics
-    xian_profile_allowed_cometbft_keys:
-      - allow_cors
-      - prometheus
-      - proxy_app
-      - external_address
-    xian_profile_allowed_metrics_keys:
-      - enabled
-      - host
-      - port
-      - bds_refresh_seconds
-  ansible.builtin.assert:
-    that:
-      - "(xian_profile_p2p.keys() | list | difference(xian_profile_allowed_p2p_keys) | length) == 0"
-      - "(xian_profile_services.keys() | list | difference(xian_profile_allowed_service_keys) | length) == 0"
-      - "(xian_profile_dashboard.keys() | list | difference(xian_profile_allowed_dashboard_keys) | length) == 0"
-      - "(xian_profile_monitoring.keys() | list | difference(xian_profile_allowed_monitoring_keys) | length) == 0"
-      - "((xian_profile_services.get('intentkit', {}) | default({}, true)).keys() | list | difference(xian_profile_allowed_intentkit_keys) | length) == 0"
-      - "((xian_profile_services.get('dex_automation', {}) | default({}, true)).keys() | list | difference(xian_profile_allowed_dex_automation_keys) | length) == 0"
-      - "(xian_profile_advanced.keys() | list | difference(xian_profile_allowed_advanced_keys) | length) == 0"
-      - "((xian_profile_cometbft | default({}, true)).keys() | list | difference(xian_profile_allowed_cometbft_keys) | length) == 0"
-      - "((xian_profile_metrics | default({}, true)).keys() | list | difference(xian_profile_allowed_metrics_keys) | length) == 0"
-      - "not ((xian_profile_services.get('intentkit', {}).get('enabled', false) | bool) or (xian_profile_services.get('dex_automation', {}).get('enabled', false) | bool))"
-      - "(xian_profile_bds.get('dsn') | default('', true) | length) == 0"
-      - "(xian_profile_bds.get('host') | default('', true) | length) == 0"
-      - "(xian_profile_bds.get('user') | default('', true) | length) == 0"
-      - "(xian_profile_bds.get('rpc_url') | default('', true) | length) == 0"
-      - "(xian_profile_bds.get('spool_dir') | default('', true) | length) == 0"
-      - "(xian_profile_bds.get('database') | default('xian', true)) == 'xian'"
-      - "(xian_profile_bds.get('port') | default(5432, true) | int) == 5432"
-    fail_msg: >-
-      The node profile is not canonical for remote deployment. Fix unknown
-      profile keys, disable stack-local services unsupported by xian-deploy,
+      Disable stack-local services unsupported by xian-deploy
       and keep deployment-owned BDS connection settings in inventory/vault.
 
 - name: Derive runtime facts from node profile
@@ -209,32 +70,32 @@
     xian_node_image_integrated: "{{ xian_profile.get('node_integrated_image') }}"
     xian_p2p_seeds: "{{ xian_profile_p2p.get('seeds', []) }}"
     xian_p2p_persistent_peers: "{{ xian_profile_p2p.get('persistent_peers', []) }}"
-    xian_bds_enabled: "{{ xian_profile_bds.get('enabled', false) | bool }}"
-    xian_dashboard_enabled: "{{ xian_profile_dashboard.get('enabled', false) | bool }}"
-    xian_monitoring_enabled: "{{ xian_profile_monitoring.get('enabled', false) | bool }}"
-    xian_allow_cors: "{{ xian_profile_cometbft.get('allow_cors', true) | bool }}"
+    xian_bds_enabled: "{{ xian_profile_bds.get('enabled', false) }}"
+    xian_dashboard_enabled: "{{ xian_profile_dashboard.get('enabled', false) }}"
+    xian_monitoring_enabled: "{{ xian_profile_monitoring.get('enabled', false) }}"
+    xian_allow_cors: "{{ xian_profile_cometbft.get('allow_cors', true) }}"
     xian_p2p_external_address: "{{ xian_profile_cometbft.get('external_address', '') }}"
-    xian_cometbft_prometheus_enabled: "{{ xian_profile_cometbft.get('prometheus', true) | bool }}"
-    xian_pruning_enabled: "{{ xian_profile.get('pruning_enabled', false) | bool }}"
-    xian_blocks_to_keep: "{{ xian_profile.get('blocks_to_keep', 100000) | int }}"
+    xian_cometbft_prometheus_enabled: "{{ xian_profile_cometbft.get('prometheus', true) }}"
+    xian_pruning_enabled: "{{ xian_profile.get('pruning_enabled', false) }}"
+    xian_blocks_to_keep: "{{ xian_profile.get('blocks_to_keep', 100000) }}"
     xian_block_policy_mode: "{{ xian_profile.get('block_policy_mode', 'on_demand') }}"
     xian_block_policy_interval: "{{ xian_profile.get('block_policy_interval', '0s') }}"
-    xian_transaction_trace_logging: "{{ xian_profile.get('transaction_trace_logging', false) | bool }}"
-    xian_app_log_level: "{{ xian_profile.get('app_log_level', 'INFO') }}"
-    xian_app_log_json: "{{ xian_profile.get('app_log_json', false) | bool }}"
-    xian_app_log_rotation_hours: "{{ xian_profile.get('app_log_rotation_hours', 1) | int }}"
-    xian_app_log_retention_days: "{{ xian_profile.get('app_log_retention_days', 7) | int }}"
-    xian_app_log_max_file_mb: "{{ xian_profile.get('app_log_max_file_mb', 50) | int }}"
-    xian_app_log_max_total_mb: "{{ xian_profile.get('app_log_max_total_mb', 250) | int }}"
-    xian_simulation_enabled: "{{ xian_profile.get('simulation_enabled', true) | bool }}"
-    xian_simulation_max_concurrency: "{{ xian_profile.get('simulation_max_concurrency', 2) | int }}"
-    xian_simulation_timeout_ms: "{{ xian_profile.get('simulation_timeout_ms', 3000) | int }}"
+    xian_transaction_trace_logging: "{{ xian_profile.get('transaction_trace_logging', false) }}"
+    xian_app_log_level: "{{ xian_profile.get('app_log_level', 'INFO') | upper }}"
+    xian_app_log_json: "{{ xian_profile.get('app_log_json', false) }}"
+    xian_app_log_rotation_hours: "{{ xian_profile.get('app_log_rotation_hours', 1) }}"
+    xian_app_log_retention_days: "{{ xian_profile.get('app_log_retention_days', 7) }}"
+    xian_app_log_max_file_mb: "{{ xian_profile.get('app_log_max_file_mb', 50) }}"
+    xian_app_log_max_total_mb: "{{ xian_profile.get('app_log_max_total_mb', 250) }}"
+    xian_simulation_enabled: "{{ xian_profile.get('simulation_enabled', true) }}"
+    xian_simulation_max_concurrency: "{{ xian_profile.get('simulation_max_concurrency', 2) }}"
+    xian_simulation_timeout_ms: "{{ xian_profile.get('simulation_timeout_ms', 3000) }}"
     # Optional operator cap; empty leaves the chain's max_tx_chi in charge.
     xian_simulation_max_chi: "{{ xian_profile.get('simulation_max_chi') | default('', true) }}"
-    xian_metrics_enabled: "{{ xian_profile_metrics.get('enabled', true) | bool }}"
+    xian_metrics_enabled: "{{ xian_profile_metrics.get('enabled', true) }}"
     xian_app_metrics_bind_host: "{{ xian_profile_metrics.get('host', '127.0.0.1') }}"
-    xian_app_metrics_port: "{{ xian_profile_metrics.get('port', 9108) | int }}"
-    xian_metrics_bds_refresh_seconds: "{{ xian_profile_metrics.get('bds_refresh_seconds', 5.0) | float }}"
+    xian_app_metrics_port: "{{ xian_profile_metrics.get('port', 9108) }}"
+    xian_metrics_bds_refresh_seconds: "{{ xian_profile_metrics.get('bds_refresh_seconds', 5.0) }}"
     xian_snapshot_url: "{{ xian_profile.get('snapshot_url') | default('', true) }}"
     xian_snapshot_signing_keys: "{{ xian_profile.get('snapshot_signing_keys') | default([], true) }}"
 
