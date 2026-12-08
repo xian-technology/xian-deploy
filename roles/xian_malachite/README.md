@@ -72,10 +72,47 @@ and address histories require BDS on that node.
 
 ### Replica recovery
 
-Run checkpoint operations using the same approved image while the selected
-home's Compose service is stopped. The exporter writes public certified
-history and prints the anchor values for independent publication. Restore to a
-prepared replica home before its first consensus startup.
+Run recovery operations using the same approved image while the selected
+homes' Compose services are stopped. Use the same genesis on the source,
+witness, and destination. Create the local `ARCHIVE_DIR` on each host before
+running the commands. Exchange the export's `height`, `block_hash`, `app_hash`,
+and `sha256` values through a separate trusted channel. Restore into a prepared
+replica home before its first consensus startup.
+
+#### Certified state snapshot
+
+Stop the source replica at height `HEIGHT` and choose a stopped archival
+witness with a committed block at `HEIGHT + 1`. Copy the witness file to
+the source's archive directory if the witness is on another host. Transfer
+the exported snapshot to the destination's archive directory.
+
+```bash
+docker run --rm --network none \
+  -v "$WITNESS_HOME:/var/lib/xian/malachite" \
+  -v "$ARCHIVE_DIR:/checkpoint" "$IMAGE" \
+  snapshot-witness --snapshot-height "$HEIGHT" --output /checkpoint/witness.bin
+
+docker run --rm --network none \
+  -v "$DONOR_HOME:/var/lib/xian/malachite" \
+  -v "$ARCHIVE_DIR:/checkpoint" "$IMAGE" \
+  snapshot-export --witness /checkpoint/witness.bin --output /checkpoint/state.bin
+
+docker run --rm --network none \
+  -v "$REPLICA_HOME:/var/lib/xian/malachite" \
+  -v "$ARCHIVE_DIR:/checkpoint:ro" "$IMAGE" \
+  snapshot-restore --archive /checkpoint/state.bin \
+  --height "$HEIGHT" --block-hash "$BLOCK_HASH" --app-hash "$APP_HASH" --sha256 "$ARCHIVE_SHA256"
+```
+
+The container supplies the prepared application path. It verifies the
+successor certificate and recomputes the application root offline before
+installing the stores. If interrupted, retry with the same archive before
+starting the replica.
+
+#### Replay certified history
+
+Use an archival donor to export all certified blocks. Provision the approved
+state-patch bundles used by that history before replaying it.
 
 ```bash
 docker run --rm --network none \
@@ -90,6 +127,22 @@ docker run --rm --network none \
   --height "$HEIGHT" --block-hash "$BLOCK_HASH" --app-hash "$APP_HASH" --sha256 "$ARCHIVE_SHA256"
 ```
 
-Obtain restore anchors through a separate trusted channel. The restore process
-starts the replica application, verifies and replays the certified history,
-and then stops the application. Start the regular service after restore.
+`checkpoint-restore` starts the replica application, verifies and replays the
+certified history, and stops the application. Start the regular service after
+either restore path.
+
+#### Prune replica history
+
+Confirm that an independent archive serves the history being removed. Run
+the command with the replica's Compose service stopped. The container starts
+the application to check the rooted evidence policy, then prunes eligible
+blocks and receipts and stops the application.
+
+```bash
+docker run --rm --network none \
+  -v "$REPLICA_HOME:/var/lib/xian/malachite" "$IMAGE" \
+  prune-history --retain-from "$FIRST_RETAINED_HEIGHT" --archive-confirmed
+```
+
+Restart the replica after maintenance. Route requests below its retained
+height to the archive.
