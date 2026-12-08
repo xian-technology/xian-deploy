@@ -248,7 +248,7 @@ class BootstrapPolicyTest(PlaybookTestCase):
                 profile = canonical_profile()
                 profile["advanced"][section] = {"enabled": False}
                 result = run_play(self.workdir, profile=profile, variables={}, tasks=[])
-                self.assertPlayFailed(result, "Fix unknown")
+                self.assertPlayFailed(result, f"advanced has unknown field(s): {section}")
 
 
 if __name__ == "__main__":

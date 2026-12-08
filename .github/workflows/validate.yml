@@ -24,6 +24,20 @@ jobs:
           ref: 44e329927fb8f96d85b225f99d349cc76e82aba2
           path: xian-stack
 
+      - name: Check out the shared node profile fixtures
+        uses: actions/checkout@v7
+        with:
+          repository: xian-technology/xian-meta
+          ref: 78986b6b46ff0ec1fc98c5d7a60e953316954fed
+          path: xian-meta
+
+      - name: Check out the canonical node profile schema
+        uses: actions/checkout@v7
+        with:
+          repository: xian-technology/xian-cli
+          ref: 6d26bd1e1c33a84354be298fbea01f4ffedf3a98
+          path: xian-cli
+
       - name: Setup Python
         uses: actions/setup-python@v6
         with:
@@ -36,6 +50,12 @@ jobs:
         run: |
           git -C ../xian-stack rev-parse HEAD
           python3 -c "import hashlib,pathlib; p=pathlib.Path('../xian-stack/scripts/node_store_runtime_guard.py'); print(hashlib.sha256(p.read_bytes()).hexdigest(),p)"
+
+      - name: Verify the shared profile schema copy
+        run: |
+          git -C ../xian-cli rev-parse HEAD
+          git -C ../xian-meta rev-parse HEAD
+          cmp ../xian-cli/src/xian_cli/profile_contract.py roles/xian_profile/filter_plugins/profile_contract.py
 
       - name: Build and pin the canonical monitoring test bundle
         run: |

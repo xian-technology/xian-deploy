@@ -7,6 +7,11 @@ Required inventory variable:
 
 - `xian_node_profile`: path to a node profile on the Ansible control machine
 
+The role validates this file with the same
+[schema](https://github.com/xian-technology/xian-meta/blob/main/docs/NODE_PROFILE_CONTRACT.md)
+as the CLI. Keep JSON booleans and numeric settings unquoted. Generate a full
+profile with the CLI before setting deployment-specific inventory values.
+
 The profile is the source of truth for node runtime intent: services, block
 policy, pruning, logging, metrics, P2P peers, snapshots, and node
 images. Inventory still owns deployment bindings such as remote paths, host
