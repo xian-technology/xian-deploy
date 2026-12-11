@@ -17,6 +17,10 @@
     - xian_malachite_action != 'stop'
     - xian_malachite_validator_address | default(none) is not none
 
+- name: Verify the installed Malachite lifecycle target
+  ansible.builtin.import_tasks: installed_target.yml
+  when: xian_malachite_action in ['restart', 'upgrade']
+
 - name: Create the Malachite runtime directory
   ansible.builtin.file:
     path: "{{ xian_malachite_runtime_dir }}"
@@ -30,10 +34,6 @@
     dest: "{{ xian_malachite_runtime_dir }}/docker-compose.yml"
     mode: "0600"
   when: xian_malachite_deploying
-
-- name: Verify the installed Malachite restart target
-  ansible.builtin.import_tasks: restart_target.yml
-  when: xian_malachite_action == 'restart'
 
 - name: Apply the requested Malachite lifecycle operation
   ansible.builtin.command:

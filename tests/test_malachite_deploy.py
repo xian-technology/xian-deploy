@@ -72,6 +72,11 @@ class MalachiteDeployTest(PlaybookTestCase):
             f"    config = json.load(open({str(self.home / 'node.json')!r}))\n"
             "    address = 'validator' if config.get('validator_key') else None\n"
             "    print(json.dumps({'chain_id': 'rehearsal', 'peer_id': 'peer', 'validator_address': address}))\n"
+            "elif args == ['compose', '--file', 'docker-compose.yml', 'ps', '--all', '--quiet', 'node']:\n"
+            "    print('node-cid')\n"
+            "elif args == ['inspect', 'node-cid']:\n"
+            "    print(json.dumps([{'Config': {'Image': 'old-image'}, 'Mounts': [{"
+            "'Type': 'bind', 'Source': '/different/home', 'Destination': '/var/lib/xian/malachite', 'RW': True}]}]))\n"
             "else:\n"
             "    raise SystemExit(2)\n",
         )
@@ -123,6 +128,19 @@ class MalachiteDeployTest(PlaybookTestCase):
 
     def test_accepts_signed_release_bound_to_prepared_replica(self):
         self.assertPlaySucceeded(self.preflight())
+
+    def test_upgrade_refuses_to_replace_the_installed_prepared_home(self):
+        runtime = self.workdir / "runtime"
+        runtime.mkdir()
+        compose = runtime / "docker-compose.yml"
+        compose.write_text("installed runtime\n")
+        result = self.preflight(
+            tasks_from="main.yml",
+            xian_malachite_action="upgrade",
+            xian_malachite_runtime_dir=str(runtime),
+        )
+        self.assertPlayFailed(result, "xian_malachite_home_mounts")
+        self.assertEqual(compose.read_text(), "installed runtime\n")
 
     def test_rejects_a_mismatched_prepared_genesis(self):
         self.assertPlayFailed(
@@ -226,11 +244,11 @@ class MalachiteDeployTest(PlaybookTestCase):
         # Compose versions that emit reusable configuration escape literal dollars again.
         self.assertEqual(configured.replace("$$", "$"), str(home))
 
-    def restart_target(self, *, destination="/var/lib/xian/malachite", writable=True, overlay=False):
+    def installed_target(self, *, action="restart", image=None, destination="/var/lib/xian/malachite", writable=True, overlay=False):
         runtime = self.workdir / "runtime"
         runtime.mkdir(exist_ok=True)
         installed = [{
-            "Config": {"Image": self.image},
+            "Config": {"Image": image or self.image},
             "Mounts": [{
                 "Type": "bind", "Source": str(self.home), "Destination": destination, "RW": writable,
             }],
@@ -254,14 +272,21 @@ class MalachiteDeployTest(PlaybookTestCase):
             "else:\n"
             "    raise SystemExit(2)\n",
         )
-        return self.preflight(tasks_from="restart_target.yml", xian_malachite_runtime_dir=str(runtime))
+        return self.preflight(
+            tasks_from="installed_target.yml", xian_malachite_action=action,
+            xian_malachite_runtime_dir=str(runtime),
+        )
 
     def test_restart_requires_home_bound_writable_to_runtime_destination(self):
-        self.assertPlaySucceeded(self.restart_target())
+        self.assertPlaySucceeded(self.installed_target())
         for overrides in ({"destination": "/unused"}, {"writable": False}):
             with self.subTest(overrides=overrides):
-                self.assertPlayFailed(self.restart_target(**overrides), "xian_malachite_home_mounts")
-        self.assertPlayFailed(self.restart_target(overlay=True), "xian_malachite_runtime_mounts")
+                self.assertPlayFailed(self.installed_target(**overrides), "xian_malachite_home_mounts")
+        self.assertPlayFailed(self.installed_target(overlay=True), "xian_malachite_runtime_mounts")
+
+    def test_only_upgrade_can_replace_the_installed_image(self):
+        self.assertPlaySucceeded(self.installed_target(action="upgrade", image="previous-image"))
+        self.assertPlayFailed(self.installed_target(image="previous-image"), "Config.Image")
 
     def test_rejects_an_image_from_the_wrong_manifest(self):
         result = self.preflight(xian_malachite_release_manifest_sha256="c" * 64)
