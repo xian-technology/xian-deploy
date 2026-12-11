@@ -12,6 +12,23 @@ from ansible_harness import REPO_ROOT, PlaybookTestCase, load_yaml, requires_ans
 
 @requires_ansible
 class MalachiteDeployTest(PlaybookTestCase):
+    def test_default_inventory_uses_native_bindings_without_trust_pins(self):
+        result = subprocess.run(
+            [sys.executable, "-m", "ansible.cli.inventory", "--list"],
+            cwd=REPO_ROOT,
+            env={**os.environ, "ANSIBLE_CONFIG": str(REPO_ROOT / "ansible.cfg")},
+            capture_output=True,
+            text=True,
+            check=True,
+        )
+        inventory = json.loads(result.stdout)
+        self.assertEqual(inventory["xian_nodes"]["hosts"], ["validator"])
+        host = inventory["_meta"]["hostvars"]["validator"]
+        self.assertEqual(host["ansible_host"], "validator.example.invalid")
+        self.assertEqual(host["xian_malachite_image"], "")
+        self.assertEqual(host["xian_malachite_genesis_sha256"], "")
+        self.assertNotIn("xian_node_profile", host)
+
     def test_operator_playbooks_select_native_lifecycle(self):
         for playbook, action in {
             "deploy": "deploy",
