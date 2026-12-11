@@ -1,5 +1,8 @@
 # Examples
 
+> Historical runbook for released CometBFT nodes. For new deployments,
+> follow the [Malachite runtime guide](../roles/xian_malachite/README.md).
+
 This file maps the current profile-driven deploy architecture onto
 `xian-deploy`.
 
@@ -29,9 +32,9 @@ Run the playbooks in sequence.
 
 ```bash
 ansible-playbook -i inventories/<your>/hosts.yml playbooks/bootstrap.yml
-ansible-playbook -i inventories/<your>/hosts.yml playbooks/push-home.yml
-ansible-playbook -i inventories/<your>/hosts.yml playbooks/deploy.yml
-ansible-playbook -i inventories/<your>/hosts.yml playbooks/health.yml
+ansible-playbook -i inventories/<your>/hosts.yml playbooks/archive/cometbft/push-home.yml
+ansible-playbook -i inventories/<your>/hosts.yml playbooks/archive/cometbft/deploy.yml
+ansible-playbook -i inventories/<your>/hosts.yml playbooks/archive/cometbft/health.yml
 ```
 
 After the network is healthy, run product repo or example application

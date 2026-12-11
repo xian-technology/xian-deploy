@@ -17,7 +17,7 @@ from ansible_harness import (
     run_play,
 )
 
-PLAYBOOK = REPO_ROOT / "playbooks/restore-network-snapshot.yml"
+PLAYBOOK = REPO_ROOT / "playbooks/archive/cometbft/restore-network-snapshot.yml"
 TEMPLATE = REPO_ROOT / "roles/xian_runtime/templates/restore-network-snapshot.py.j2"
 SNAPSHOT_URL = "https://snapshots.example/manifest.json"
 

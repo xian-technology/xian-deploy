@@ -43,7 +43,7 @@ class BootstrapPolicyTest(PlaybookTestCase):
                 "ansible.cli.playbook",
                 "-i",
                 str(inventory),
-                str(REPO_ROOT / "playbooks" / name),
+                str(REPO_ROOT / "playbooks/archive/cometbft" / name),
                 "-e",
                 "@" + str(extra_vars),
             ],
@@ -163,7 +163,7 @@ class BootstrapPolicyTest(PlaybookTestCase):
     def health_tasks(self, *names):
         return [
             task
-            for task in load_yaml(REPO_ROOT / "playbooks/health.yml")[0]["tasks"]
+            for task in load_yaml(REPO_ROOT / "playbooks/archive/cometbft/health.yml")[0]["tasks"]
             if task["name"] in names
         ]
 

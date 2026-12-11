@@ -1,9 +1,4 @@
 ---
-- name: Stop Xian runtime
-  hosts: xian_nodes
-  become: true
+- ansible.builtin.import_playbook: malachite.yml
   vars:
-    xian_runtime_action: stop
-  roles:
-    - xian_profile
-    - xian_runtime
+    xian_malachite_action: stop

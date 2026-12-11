@@ -1,5 +1,8 @@
 # Operations
 
+> Historical runbook for released CometBFT nodes. For new deployments,
+> follow the [Malachite runtime guide](../roles/xian_malachite/README.md).
+
 This file records the concrete operator runbooks for `xian-deploy`.
 
 For example inventory shapes, see [EXAMPLES.md](EXAMPLES.md).
@@ -67,12 +70,12 @@ the effective exposure from outside the host after enabling UFW.
 `deploy.yml` rewrites the node configuration and runs `docker compose up -d`.
 Compose recreates containers only when the image or Compose definition
 changes, so a profile-only change (peers, logging, block policy)
-reaches the node only after `playbooks/restart.yml`.
+reaches the node only after `playbooks/archive/cometbft/restart.yml`.
 
 Deploy-time configuration never restores a snapshot, even when the node profile
-carries `snapshot_url`. Use `playbooks/restore-network-snapshot.yml` for that.
+carries `snapshot_url`. Use `playbooks/archive/cometbft/restore-network-snapshot.yml` for that.
 
-`playbooks/upgrade.yml` upgrades one host at a time. After each host it waits
+`playbooks/archive/cometbft/upgrade.yml` upgrades one host at a time. After each host it waits
 until CometBFT RPC answers with `catching_up: false` and fails the play,
 stopping the rollout, when that does not happen within
 `xian_upgrade_health_timeout_seconds` (default 600, polled every
@@ -92,7 +95,7 @@ Use the remote health playbook when you want the deployment-side equivalent of
 `xian node health` and `xian doctor`:
 
 ```bash
-ansible-playbook playbooks/health.yml
+ansible-playbook playbooks/archive/cometbft/health.yml
 ```
 
 What it checks:
@@ -106,8 +109,8 @@ What it checks:
 - validation of the installed CometBFT configuration
 - deploy-root and BDS-spool disk pressure
 
-Use `playbooks/smoke.yml` for a lighter post-deploy sanity check. Use
-`playbooks/health.yml` when you need a more complete remote diagnosis.
+Use `playbooks/archive/cometbft/smoke.yml` for a lighter post-deploy sanity check. Use
+`playbooks/archive/cometbft/health.yml` when you need a more complete remote diagnosis.
 
 ## Third-Party Service Images
 
@@ -199,7 +202,7 @@ ships no receiver. To deliver alerts:
    (`<project>_xian-net`). Keep its port on loopback or behind authenticated
    access, like Prometheus and Grafana.
 3. Set `xian_alertmanager_targets` in the inventory, for example
-   `["alertmanager.ops.internal:9093"]`, and run `playbooks/deploy.yml`. The
+   `["alertmanager.ops.internal:9093"]`, and run `playbooks/archive/cometbft/deploy.yml`. The
    rendered Prometheus configuration then gets the `alerting` section for
    those targets; the default `[]` renders none.
 4. Confirm that `http://127.0.0.1:<prometheus port>/api/v1/alertmanagers`
@@ -239,7 +242,7 @@ Recommended response:
 3. If BDS is progressing and lag is shrinking, keep the node in observation.
 4. If catch-up is stalled or the database is degraded, export what you can and
    restore from a known-good BDS snapshot or rebuild the BDS service cleanly.
-5. Re-run `ansible-playbook playbooks/health.yml` after recovery to confirm lag,
+5. Re-run `ansible-playbook playbooks/archive/cometbft/health.yml` after recovery to confirm lag,
    spool, and alert state are back to normal.
 
 ## Recovery Paths
@@ -251,8 +254,8 @@ There are three distinct recovery/bootstrap paths:
 Use this when you already have a full prepared `.cometbft` home.
 
 ```bash
-ansible-playbook playbooks/push-home.yml
-ansible-playbook playbooks/deploy.yml
+ansible-playbook playbooks/archive/cometbft/push-home.yml
+ansible-playbook playbooks/archive/cometbft/deploy.yml
 ```
 
 This is the closest remote equivalent to a local `xian-cli` node-home restore.
@@ -288,7 +291,7 @@ Use this when the node profile carries `snapshot_url` and trusted
 `snapshot_signing_keys`:
 
 ```bash
-ansible-playbook playbooks/restore-network-snapshot.yml
+ansible-playbook playbooks/archive/cometbft/restore-network-snapshot.yml
 ```
 
 The playbook validates profile inputs, stops the runtime, invokes the canonical

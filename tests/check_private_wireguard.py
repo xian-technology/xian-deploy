@@ -386,7 +386,7 @@ def run(image, comet_image=None):
         )
         restore_task = next(
             t
-            for t in load_yaml(REPO_ROOT / "playbooks/restore-network-snapshot.yml")[0][
+            for t in load_yaml(REPO_ROOT / "playbooks/archive/cometbft/restore-network-snapshot.yml")[0][
                 "tasks"
             ]
             if t["name"] == "Restore network snapshot into node home"

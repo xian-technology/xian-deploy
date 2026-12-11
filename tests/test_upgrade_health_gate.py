@@ -93,7 +93,7 @@ class UpgradeHealthGateTest(PlaybookTestCase):
 @requires_ansible
 class UpgradePlaybookTest(unittest.TestCase):
     def test_upgrade_gates_each_host_and_stops_on_the_first_failure(self) -> None:
-        play = load_yaml(REPO_ROOT / "playbooks/upgrade.yml")[0]
+        play = load_yaml(REPO_ROOT / "playbooks/archive/cometbft/upgrade.yml")[0]
 
         self.assertEqual(play["serial"], 1)
         self.assertEqual(play["max_fail_percentage"], 0)

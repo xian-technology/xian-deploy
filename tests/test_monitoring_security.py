@@ -20,7 +20,7 @@ class MonitoringSecurityTest(unittest.TestCase):
         self.assertNotIn("--web.enable-lifecycle", template.read_text(encoding="utf-8"))
 
     def test_health_expects_node_exporter_with_monitoring(self) -> None:
-        health = (REPO_ROOT / "playbooks" / "health.yml").read_text(encoding="utf-8")
+        health = (REPO_ROOT / "playbooks/archive/cometbft/health.yml").read_text(encoding="utf-8")
 
         self.assertIn(
             "(['prometheus', 'grafana', 'node-exporter'] if xian_monitoring_enabled | bool else [])",

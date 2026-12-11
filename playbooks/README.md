@@ -1,37 +1,18 @@
 # Playbooks
 
-## Purpose
-- This folder contains the operator entrypoints for `xian-deploy`.
+Prepare and privately install a node home, then follow the
+[Malachite runtime guide](../roles/xian_malachite/README.md) to set the
+trusted release and network pins for each host.
 
-## Contents
-- `bootstrap.yml`: prepare the host
-- `push-home.yml`: upload a prepared node home
-- `deploy.yml`: deploy or update the runtime
-- `health.yml`: remote runtime, CometBFT configuration, BDS, and disk checks
-- `upgrade.yml`: serial rollout
-- `restore-network-snapshot.yml`: verify and restore a signed full-node store
-- `smoke.yml`: basic post-deploy health check
+- `bootstrap.yml` installs the host packages.
+- `deploy.yml` starts the initial validator group together.
+- `health.yml`, `status.yml`, and `smoke.yml` check the chain, peer identity,
+  synchronization, and readiness of the application and consensus stores.
+- `upgrade.yml` validates and applies a newly approved image one host at a time.
+- `restart.yml` restarts one host at a time after verifying the installed image
+  and prepared-home mount.
+- `stop.yml` stops the selected services and keeps the prepared homes.
 
-## Typical Flow
-1. `bootstrap.yml`
-2. `push-home.yml` for a fresh home that has never signed
-3. `deploy.yml`
-4. `health.yml`
-5. `upgrade.yml` for later image rollouts
-
-For an initialized home, `restore-network-snapshot.yml` stops the runtime,
-verifies and restores the profile's signed full-store snapshot, then starts it.
-Existing node/validator keys and signing state are preserved.
-
-```mermaid
-flowchart LR
-  Profile["xian_node_profile"] --> Deploy["deploy.yml"]
-  Bootstrap["bootstrap.yml"] --> Home["push-home.yml"]
-  Snapshot["verified full-store manifest"] --> Restore["restore-network-snapshot.yml"]
-  Home --> Deploy["deploy.yml"]
-  Restore --> Health
-  Deploy --> Health["health.yml"]
-  Health --> Smoke["smoke.yml"]
-  Health --> Upgrade["upgrade.yml"]
-  Upgrade --> Health
-```
+`malachite.yml` implements these lifecycle operations. For certified snapshots,
+replay, and pruning, use the commands in the runtime guide. The playbooks
+under `archive/cometbft/` operate previously released CometBFT deployments.

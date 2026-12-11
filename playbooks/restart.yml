@@ -1,9 +1,4 @@
 ---
-- name: Restart Xian runtime
-  hosts: xian_nodes
-  become: true
-  roles:
-    - xian_profile
-    - role: xian_runtime
-      vars:
-        xian_runtime_action: restart
+- ansible.builtin.import_playbook: malachite.yml
+  vars:
+    xian_malachite_action: restart

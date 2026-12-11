@@ -1,0 +1,95 @@
+---
+- name: Validate the requested Malachite operation
+  ansible.builtin.assert:
+    that:
+      - xian_malachite_action in ['deploy', 'restart', 'stop', 'status', 'upgrade']
+      - xian_malachite_chain_id | default('') | length > 0
+      - xian_malachite_peer_id | default('') | length > 0
+      - xian_malachite_runtime_dir is match('^/')
+
+- name: Verify the prepared home and trusted release
+  ansible.builtin.import_tasks: verify_release.yml
+  when: xian_malachite_deploying or xian_malachite_action == 'restart'
+
+- name: Verify validator host clock synchronization
+  ansible.builtin.import_tasks: clock.yml
+  when:
+    - xian_malachite_action != 'stop'
+    - xian_malachite_validator_address | default(none) is not none
+
+- name: Create the Malachite runtime directory
+  ansible.builtin.file:
+    path: "{{ xian_malachite_runtime_dir }}"
+    state: directory
+    mode: "0700"
+  when: xian_malachite_deploying
+
+- name: Render the Malachite runtime
+  ansible.builtin.template:
+    src: docker-compose.yml.j2
+    dest: "{{ xian_malachite_runtime_dir }}/docker-compose.yml"
+    mode: "0600"
+  when: xian_malachite_deploying
+
+- name: Verify the installed Malachite restart target
+  ansible.builtin.import_tasks: restart_target.yml
+  when: xian_malachite_action == 'restart'
+
+- name: Apply the requested Malachite lifecycle operation
+  ansible.builtin.command:
+    argv: "{{ xian_malachite_compose_command + xian_malachite_compose_args[xian_malachite_compose_action] }}"
+    chdir: "{{ xian_malachite_runtime_dir }}"
+  changed_when: true
+  when: xian_malachite_action != 'status'
+  vars:
+    xian_malachite_compose_action: "{{ 'deploy' if xian_malachite_deploying else xian_malachite_action }}"
+    xian_malachite_compose_args:
+      deploy: [up, -d, --pull, never, --remove-orphans]
+      restart: [restart]
+      stop: [down]
+
+- name: Verify Malachite RPC is on the expected chain and caught up
+  ansible.builtin.uri:
+    url: http://127.0.0.1:26657/status
+    timeout: 2
+  register: xian_malachite_status
+  until: >-
+    xian_malachite_status.status | default(0) == 200 and
+    xian_malachite_status.json.result.node_info.network | default('') == xian_malachite_chain_id and
+    xian_malachite_status.json.result.node_info.id | default('') == xian_malachite_peer_id and
+    xian_malachite_status.json.result.node_info.version | default('') is match('^xian-malachite/') and
+    xian_malachite_status.json.result.sync_info.latest_block_height | default(0) | int > 0 and
+    not (xian_malachite_status.json.result.sync_info.catching_up | default(true) | bool)
+  retries: 45
+  delay: 2
+  when: xian_malachite_action != 'stop'
+
+- name: Report Malachite committed progress
+  ansible.builtin.debug:
+    msg: "{{ xian_malachite_status.json.result.sync_info }}"
+  when: xian_malachite_action != 'stop'
+
+- name: Confirm the application and consensus stores agree
+  ansible.builtin.uri:
+    url: http://127.0.0.1:26657/ready
+    timeout: 2
+  register: xian_malachite_ready
+  until: xian_malachite_ready.status | default(0) == 200
+  retries: 15
+  delay: 2
+  when: xian_malachite_action != 'stop'
+
+- name: Confirm the optional dashboard is serving the expected node
+  ansible.builtin.uri:
+    url: http://127.0.0.1:8080/api/status
+    timeout: 2
+  register: xian_malachite_dashboard_status
+  until: >-
+    xian_malachite_dashboard_status.status | default(0) == 200 and
+    xian_malachite_dashboard_status.json.node_info.id | default('') == xian_malachite_peer_id and
+    xian_malachite_dashboard_status.json.node_info.network | default('') == xian_malachite_chain_id
+  retries: 15
+  delay: 2
+  when:
+    - xian_malachite_action != 'stop'
+    - xian_malachite_dashboard | default(false) | bool

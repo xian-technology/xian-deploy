@@ -46,7 +46,7 @@ class SnapshotHomeGuardTest(PlaybookTestCase):
         }
 
     def restore_prefix(self, home, *, rows=None, failure=None, proof=None):
-        play = load_yaml(REPO_ROOT / "playbooks/restore-network-snapshot.yml")[0]
+        play = load_yaml(REPO_ROOT / "playbooks/archive/cometbft/restore-network-snapshot.yml")[0]
         before_restore = [
             task
             for task in play["tasks"]

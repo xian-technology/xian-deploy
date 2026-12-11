@@ -1,0 +1,12 @@
+---
+- name: Manage the native Malachite runtime
+  hosts: xian_nodes
+  become: true
+  gather_facts: false
+  any_errors_fatal: true
+  serial: "{{ 1 if xian_malachite_action in ['restart', 'upgrade'] else '100%' }}"
+  vars:
+    xian_malachite_action: status
+    xian_malachite_runtime_dir: /opt/xian-malachite
+  roles:
+    - xian_malachite

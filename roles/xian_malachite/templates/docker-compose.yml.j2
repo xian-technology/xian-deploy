@@ -1,0 +1,40 @@
+services:
+  node:
+    image: {{ xian_malachite_image | to_json }}
+    network_mode: host
+    restart: always
+    stop_grace_period: 45s
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+    volumes:
+      - type: bind
+        source: {{ xian_malachite_home | replace('$', '$$') | to_json }}
+        target: /var/lib/xian/malachite
+        bind:
+          create_host_path: false
+    logging:
+      driver: local
+      options:
+        max-size: "50m"
+        max-file: "5"
+{% if xian_malachite_dashboard | default(false) | bool %}
+  dashboard:
+    image: {{ xian_malachite_image | to_json }}
+    network_mode: host
+    entrypoint: [xian-dashboard]
+    command: [--rpc-url, "http://127.0.0.1:26657", --host, "127.0.0.1", --port, "8080"]
+    depends_on: [node]
+    restart: always
+    read_only: true
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+    logging:
+      driver: local
+      options:
+        max-size: "10m"
+        max-file: "3"
+{% endif %}

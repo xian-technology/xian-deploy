@@ -9,7 +9,7 @@ import yaml
 
 
 root = Path(__file__).resolve().parents[1]
-health = yaml.safe_load((root / "playbooks/health.yml").read_text())[0]
+health = yaml.safe_load((root / "playbooks/archive/cometbft/health.yml").read_text())[0]
 task = next(task for task in health["tasks"] if task["name"] == "Build deployment health report")
 report = task["ansible.builtin.set_fact"]["xian_health_report"]
 checks = yaml.safe_load((root / "tests/bds-health.yml").read_text())

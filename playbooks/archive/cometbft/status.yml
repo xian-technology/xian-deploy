@@ -1,0 +1,9 @@
+---
+- name: Show Xian runtime status
+  hosts: xian_nodes
+  become: true
+  vars:
+    xian_runtime_action: status
+  roles:
+    - xian_profile
+    - xian_runtime
