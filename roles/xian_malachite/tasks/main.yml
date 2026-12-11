@@ -17,9 +17,17 @@
     - xian_malachite_action != 'stop'
     - xian_malachite_validator_address | default(none) is not none
 
+- name: Check whether this deployment already has an installed Compose file
+  ansible.builtin.stat:
+    path: "{{ xian_malachite_runtime_dir }}/docker-compose.yml"
+  register: xian_malachite_installed_compose
+  when: xian_malachite_action == 'deploy'
+
 - name: Verify the installed Malachite lifecycle target
   ansible.builtin.import_tasks: installed_target.yml
-  when: xian_malachite_action in ['restart', 'upgrade']
+  when: >-
+    xian_malachite_action in ['restart', 'upgrade'] or
+    xian_malachite_installed_compose.stat.exists | default(false)
 
 - name: Create the Malachite runtime directory
   ansible.builtin.file:
@@ -46,7 +54,7 @@
     xian_malachite_compose_args:
       deploy: [up, -d, --pull, never, --remove-orphans]
       restart: [restart]
-      stop: [down]
+      stop: [stop]
 
 - name: Verify Malachite RPC is on the expected chain and caught up
   ansible.builtin.uri:

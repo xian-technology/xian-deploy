@@ -16,12 +16,16 @@
     chdir: "{{ xian_malachite_runtime_dir }}"
   register: xian_malachite_installed_container
   changed_when: false
+  failed_when: >-
+    xian_malachite_installed_container.rc != 0 or
+    (xian_malachite_action != 'deploy' and not xian_malachite_installed_container.stdout)
 
 - name: Inspect the installed Malachite container
   ansible.builtin.command:
     argv: [docker, inspect, "{{ xian_malachite_installed_container.stdout }}"]
   register: xian_malachite_container_inspect
   changed_when: false
+  when: xian_malachite_installed_container.stdout | length > 0
 
 - name: Match the installed container to the approved prepared home
   ansible.builtin.assert:
@@ -29,6 +33,7 @@
       - xian_malachite_action != 'restart' or xian_malachite_container.Config.Image == xian_malachite_image
       - xian_malachite_home_mounts | length == 1
       - xian_malachite_runtime_mounts | length == 1
+  when: xian_malachite_installed_container.stdout | length > 0
   vars:
     xian_malachite_container: "{{ xian_malachite_container_inspect.stdout | from_json | first }}"
     xian_malachite_runtime_mounts: >-

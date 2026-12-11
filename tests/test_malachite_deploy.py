@@ -94,6 +94,8 @@ class MalachiteDeployTest(PlaybookTestCase):
             "elif args == ['inspect', 'node-cid']:\n"
             "    print(json.dumps([{'Config': {'Image': 'old-image'}, 'Mounts': [{"
             "'Type': 'bind', 'Source': '/different/home', 'Destination': '/var/lib/xian/malachite', 'RW': True}]}]))\n"
+            "elif args == ['compose', '--file', 'docker-compose.yml', 'stop']:\n"
+            "    print('stopped without removing the container')\n"
             "else:\n"
             "    raise SystemExit(2)\n",
         )
@@ -146,18 +148,29 @@ class MalachiteDeployTest(PlaybookTestCase):
     def test_accepts_signed_release_bound_to_prepared_replica(self):
         self.assertPlaySucceeded(self.preflight())
 
-    def test_upgrade_refuses_to_replace_the_installed_prepared_home(self):
+    def test_deploy_or_upgrade_refuses_to_replace_the_installed_prepared_home(self):
         runtime = self.workdir / "runtime"
         runtime.mkdir()
         compose = runtime / "docker-compose.yml"
         compose.write_text("installed runtime\n")
+        for action in ("deploy", "upgrade"):
+            with self.subTest(action=action):
+                result = self.preflight(
+                    tasks_from="main.yml",
+                    xian_malachite_action=action,
+                    xian_malachite_runtime_dir=str(runtime),
+                )
+                self.assertPlayFailed(result, "xian_malachite_home_mounts")
+                self.assertEqual(compose.read_text(), "installed runtime\n")
+
+    def test_stop_preserves_the_installed_container_for_a_checked_restart(self):
+        runtime = self.workdir / "runtime"
+        runtime.mkdir()
         result = self.preflight(
-            tasks_from="main.yml",
-            xian_malachite_action="upgrade",
+            tasks_from="main.yml", xian_malachite_action="stop",
             xian_malachite_runtime_dir=str(runtime),
         )
-        self.assertPlayFailed(result, "xian_malachite_home_mounts")
-        self.assertEqual(compose.read_text(), "installed runtime\n")
+        self.assertPlaySucceeded(result)
 
     def test_rejects_a_mismatched_prepared_genesis(self):
         self.assertPlayFailed(
@@ -223,6 +236,7 @@ class MalachiteDeployTest(PlaybookTestCase):
                 )
                 self.assertPlaySucceeded(result)
                 services = load_yaml(rendered)["services"]
+                self.assertTrue(all(service["restart"] == "unless-stopped" for service in services.values()))
                 if not dashboard_options:
                     self.assertEqual(list(services), ["node"])
                     continue

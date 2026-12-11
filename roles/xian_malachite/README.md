@@ -38,9 +38,12 @@ Deploy the initial validator group together so consensus can reach quorum.
 Use `playbooks/upgrade.yml` to roll out an approved configuration or digest and
 `playbooks/restart.yml` to restart the installed one. Both proceed one host at a
 time, with a readiness check between hosts. Both operations verify the
-installed node's writable prepared-home mount before changing the service. Use
-`playbooks/stop.yml` to stop the selected hosts while retaining each home. Protect the
-validator's private key, signing journal and consensus WAL together.
+installed node's writable prepared-home mount before changing the service.
+Reapplying `deploy.yml` checks the same mount for an existing container.
+Use `playbooks/stop.yml` to retain the containers and their home binding while
+the services are stopped. Docker keeps intentionally stopped services down
+across daemon restarts. Protect the validator's private key, signing journal
+and consensus WAL together.
 
 ### Validator clock
 
