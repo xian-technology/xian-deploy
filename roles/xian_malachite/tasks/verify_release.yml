@@ -27,6 +27,7 @@
       - xian_malachite_config.get('data_dir') == 'consensus'
       - xian_malachite_config.get('network_key') == 'network.key'
       - xian_malachite_config.get('validator_key') in [none, 'validator.key']
+      - xian_malachite_home_metadata.signing_state_is_persistent
       - xian_malachite_config.get('rpc_addr') == '127.0.0.1:26657'
       - xian_malachite_config.get('p2p_addr') == ('/ip4/' ~ xian_malachite_private_ip ~ '/tcp/26656')
       - xian_malachite_config.get('mempool_addr') == (xian_malachite_private_ip ~ ':26658')

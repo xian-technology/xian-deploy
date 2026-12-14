@@ -43,7 +43,10 @@ Reapplying `deploy.yml` checks the same mount for an existing container.
 Use `playbooks/stop.yml` to retain the containers and their home binding while
 the services are stopped. Docker keeps intentionally stopped services down
 across daemon restarts. Protect the validator's private key, signing journal
-and consensus WAL together.
+and consensus WAL together. Keep the local validator journal in the mounted
+home, normally at `validator.key.signing.redb`. Deployment rejects a
+`signing_state` outside that volume, parent traversal, or symlinked journal
+paths. A journal in the container's writable layer would be lost on upgrade.
 
 ### Validator clock
 

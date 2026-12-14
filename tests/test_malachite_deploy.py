@@ -148,6 +148,19 @@ class MalachiteDeployTest(PlaybookTestCase):
     def test_accepts_signed_release_bound_to_prepared_replica(self):
         self.assertPlaySucceeded(self.preflight())
 
+    def test_local_validator_journal_must_survive_container_replacement(self):
+        destination = self.home / "node.json"
+        config = json.loads(destination.read_text())
+        config["validator_key"] = "validator.key"
+        for path in ("/tmp/journal.redb", "../journal.redb"):
+            with self.subTest(path=path):
+                config["signing_state"] = path
+                destination.write_text(json.dumps(config))
+                self.assertPlayFailed(
+                    self.preflight(xian_malachite_validator_address="validator"),
+                    "signing_state",
+                )
+
     def test_deploy_or_upgrade_refuses_to_replace_the_installed_prepared_home(self):
         runtime = self.workdir / "runtime"
         runtime.mkdir()
