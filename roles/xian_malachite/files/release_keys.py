@@ -1,22 +1,24 @@
 """SLH-DSA-SHA2-192s adapter for TUF canonical JSON metadata."""
 
 import hashlib
+import importlib.util
 import os
 import re
 import stat
 import subprocess
+import sys
 import tempfile
 from pathlib import Path
 
-import slhdsa
 from securesystemslib.exceptions import UnverifiedSignatureError
 from securesystemslib.formats import encode_canonical
-from securesystemslib.signer import KEY_FOR_TYPE_AND_SCHEME, SSlibKey, Signature
+from securesystemslib.signer import KEY_FOR_TYPE_AND_SCHEME, Signature, SSlibKey
 
 ALGORITHM = "SLH-DSA-SHA2-192s"
 # DER SubjectPublicKeyInfo header for id-slh-dsa-sha2-192s and a 48-byte key.
 SPKI = bytes.fromhex("3040300b0609608648016503040316033100")
 SIGNATURE_BYTES = 16224
+WORKER = Path(__file__).resolve().with_name("verify_slh.py")
 
 
 def openssl(*args, check=True, secret=None):
@@ -80,20 +82,41 @@ SCHEME = "slh-dsa-sha2-192s"
 def key_for(pin):
     if not isinstance(pin, str) or not re.fullmatch("[0-9a-f]{96}", pin):
         raise ValueError("invalid SLH-DSA public key")
-    descriptor = dict(keytype=TYPE, scheme=SCHEME, keyval={"public": pin})
+    descriptor = {"keytype": TYPE, "scheme": SCHEME, "keyval": {"public": pin}}
     keyid = hashlib.sha256(encode_canonical(descriptor).encode()).hexdigest()
     return SlhKey(keyid, TYPE, SCHEME, descriptor["keyval"])
 
 
 def verify_independently(public, data, signature):
-    # FIPS 205 external pure mode, empty context. Only public inputs cross
-    # this boundary. A missing or malfunctioning verifier must fail closed.
+    # Launch a fresh interpreter with no site hooks, inherited environment
+    # or secret key material. Do not import the second provider here.
+    if len(public) != 48 or len(signature) != SIGNATURE_BYTES:
+        raise UnverifiedSignatureError("invalid SLH-DSA input size")
+    spec = importlib.util.find_spec("slhdsa")
+    if not spec or not spec.origin:
+        raise UnverifiedSignatureError("install the pinned SLH-DSA verifier")
+    package_root = Path(spec.origin).resolve().parents[1]
     try:
-        key = slhdsa.PublicKey.from_digest(public, slhdsa.sha2_192s)
-        valid = key.verify_pure(data, signature, ctx=b"")
-    except Exception as error:
-        raise UnverifiedSignatureError("independent SLH-DSA verifier failed") from error
-    if valid is not True:
+        result = subprocess.run(
+            [
+                sys.executable,
+                "-IS",
+                WORKER,
+                package_root,
+                public.hex(),
+                str(SIGNATURE_BYTES),
+            ],
+            input=signature + data,
+            env={},
+            capture_output=True,
+            timeout=15,
+            check=True,
+        )
+    except (OSError, subprocess.SubprocessError) as error:
+        raise UnverifiedSignatureError(
+            "independent SLH-DSA verifier unavailable"
+        ) from error
+    if result.stdout != b"verified\n":
         raise UnverifiedSignatureError("independent SLH-DSA verification failed")
 
 

@@ -86,8 +86,15 @@ TUF public key object. Signatures cover the canonical JSON signed object.
 The adapter requires both OpenSSL and the independent Python SLH-DSA
 implementation to accept each signature counted toward a threshold. Both
 use pure SHA2-192s with an empty context and the same canonical bytes.
-The Python verifier receives only the public key, message and signature.
-It uses hashlib, so SHA-2 primitives can share a system provider with OpenSSL.
+Provision `verify_slh.py` alongside `release_keys.py` from the trusted
+deployment checkout. For each signature the adapter starts a fresh CPython
+process with `-IS` and an empty environment. It passes only public inputs.
+The worker disables Python's OpenSSL bindings before loading the SLH-DSA
+library and checks that it uses CPython's built-in SHA-256 and SHA-512.
+If those implementations or the worker are unavailable, verification fails.
+OpenSSL remains required for signing and primary verification. Both checks
+trust the same host and metadata parser.
+
 Install the hash-pinned universal wheel from the requirements file on the
 signing systems and controller before upgrading the verifier. Include the
 wheel when staging dependencies offline. Validators running the node image

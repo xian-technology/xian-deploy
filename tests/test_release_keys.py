@@ -5,12 +5,10 @@ import subprocess
 import sys
 import tempfile
 import unittest
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import patch
-
-import slhdsa
 
 FILES = Path(__file__).absolute().parents[1] / "roles/xian_malachite/files"
 with patch.object(sys, "path", [str(FILES), *sys.path]):
@@ -21,6 +19,61 @@ with patch.object(sys, "path", [str(FILES), *sys.path]):
 
 
 class NistVectorTest(unittest.TestCase):
+    def test_verifier_uses_isolated_builtin_sha2_on_public_inputs(self):
+        fixture = FILES.parents[2] / "tests/fixtures/slh-dsa-sha2-192s-282.json"
+        vector = json.loads(fixture.read_bytes())
+        public, message, signature = (
+            bytes.fromhex(vector[k]) for k in ("pk", "message", "signature")
+        )
+        with patch.object(keys.subprocess, "run", wraps=subprocess.run) as invoke:
+            keys.verify_independently(public, message, signature)
+        self.assertEqual(invoke.call_count, 1)
+        call = invoke.call_args
+        self.assertEqual(call.args[0][:2], [sys.executable, "-IS"])
+        self.assertEqual(call.kwargs["input"], signature + message)
+        self.assertEqual(call.kwargs["env"], {})
+        with patch.object(keys.subprocess, "run") as worker:
+            with self.assertRaises(UnverifiedSignatureError):
+                keys.verify_independently(public, message, signature[:-1])
+            with self.assertRaises(UnverifiedSignatureError):
+                keys.verify_independently(public[:-1], message, signature)
+            worker.assert_not_called()
+
+    def test_missing_package_and_worker_timeout_fail_closed(self):
+        inputs = (bytes(48), b"message", bytes(keys.SIGNATURE_BYTES))
+        for spec in (None, SimpleNamespace(origin=None)):
+            with (
+                patch.object(keys.importlib.util, "find_spec", return_value=spec),
+                self.assertRaises(UnverifiedSignatureError),
+            ):
+                keys.verify_independently(*inputs)
+        with (
+            patch.object(
+                subprocess, "run", side_effect=subprocess.TimeoutExpired([], 15)
+            ),
+            self.assertRaises(UnverifiedSignatureError),
+        ):
+            keys.verify_independently(*inputs)
+
+    def test_worker_refuses_preloaded_hashlib(self):
+        result = subprocess.run(
+            [
+                sys.executable,
+                "-IS",
+                "-c",
+                (
+                    "import hashlib, runpy, sys; "
+                    "runpy.run_path(sys.argv[1])['load_verifier']('')"
+                ),
+                keys.WORKER,
+            ],
+            env={},
+            capture_output=True,
+            check=False,
+        )
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn(b"unexpected crypto module at startup", result.stderr)
+
     def test_acvp_fips205_external_pure_empty_context(self):
         # NIST ACVP sigVer group 21, passing case 282. No private material.
         fixture = FILES.parents[2] / "tests/fixtures/slh-dsa-sha2-192s-282.json"
@@ -32,12 +85,16 @@ class NistVectorTest(unittest.TestCase):
         sig = Signature(key.keyid, vector["signature"].lower())
         key.verify_signature(sig, message)
         # Neither verifier can authorize a signature on its own.
-        with patch.object(slhdsa.PublicKey, "verify_pure", return_value=False):
-            with self.assertRaises(UnverifiedSignatureError):
-                key.verify_signature(sig, message)
-        with patch.object(keys, "openssl", return_value=SimpleNamespace(returncode=0)):
-            with self.assertRaises(UnverifiedSignatureError):
-                key.verify_signature(sig, message + b"!")
+        with (
+            patch.object(keys, "openssl", return_value=SimpleNamespace(returncode=1)),
+            self.assertRaises(UnverifiedSignatureError),
+        ):
+            key.verify_signature(sig, message)
+        with (
+            patch.object(keys, "openssl", return_value=SimpleNamespace(returncode=0)),
+            self.assertRaises(UnverifiedSignatureError),
+        ):
+            key.verify_signature(sig, message + b"!")
         with self.assertRaises(UnverifiedSignatureError):
             key.verify_signature(sig, message + b"!")
         with self.assertRaises(UnverifiedSignatureError):
@@ -59,10 +116,12 @@ class AdapterTest(unittest.TestCase):
         self.public = keys.key_for(keys.public_key(keys.private_key(self.key)))
 
     def test_independent_verification_failure_never_exports(self):
-        for failure in (False, RuntimeError("unavailable")):
+        worker = self.home / "worker.py"
+        for code in ("", "print('wrong')", "print('verified'); raise SystemExit(1)"):
+            worker.write_text(code)
             with (
-                self.subTest(failure=failure),
-                patch.object(slhdsa.PublicKey, "verify_pure", side_effect=[failure]),
+                self.subTest(code=code),
+                patch.object(keys, "WORKER", worker),
                 self.assertRaises(UnverifiedSignatureError),
             ):
                 keys.sign(self.key, b"reviewed statement", self.home)
@@ -179,11 +238,15 @@ class ApprovalTest(unittest.TestCase):
     def test_offline_review_rejects_malformed_approvals_before_signing(self):
         artifact = TargetFile.from_data(profile.RELEASE, b"release", ["sha256"])
         targets = Targets(
-            expires=datetime.now(timezone.utc) + timedelta(days=1),
+            expires=datetime.now(UTC) + timedelta(days=1),
             targets={profile.RELEASE: artifact},
             unrecognized_fields={"xian_role": "releases"},
         )
-        custom = dict(image="x@y", sequence=1, expires=int(targets.expires.timestamp()))
+        custom = {
+            "image": "x@y",
+            "sequence": 1,
+            "expires": int(targets.expires.timestamp()),
+        }
         artifact.unrecognized_fields["custom"] = dict(
             custom, image="node@sha256:" + "1" * 64
         )
