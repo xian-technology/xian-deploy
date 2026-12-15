@@ -6,6 +6,10 @@ installed. Prepare each home with `xian node malachite prepare` and install it
 privately before deployment. The prepared home and its keys must be readable
 by the container's root user. On standard Docker installations, install the
 home as root with mode 0700 and keep the key files at 0600.
+Keep `node.json`, `app/config`, the genesis and application configuration
+files, `app/xian`, and the consensus store and WAL directly inside the
+prepared home. The deployment check rejects symlinks on these paths because
+the container can resolve them differently from the host.
 
 Use a private peer interface on each host. Allow the approved consensus peers
 to reach TCP 26656 and the approved relay peers to reach TCP 26658. The node

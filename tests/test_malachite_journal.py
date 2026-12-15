@@ -40,3 +40,25 @@ class JournalPathTests(unittest.TestCase):
         for path in ("", ".", "../state", "/run/state", "elsewhere/state", "data/../state"):
             with self.subTest(path=path):
                 self.assertFalse(self.persistent(validator_key="validator.key", signing_state=path))
+
+    def test_preflight_refuses_indirect_configuration_or_store_paths(self):
+        (self.home / "node.json").write_text("{}")
+        (self.home / "consensus").mkdir()
+        for relative in (
+            "node.json", "app", "app/config", "app/config/genesis.json",
+            "app/config/xian.toml", "app/xian", "consensus", "consensus/chain.redb",
+            "consensus/consensus.wal",
+        ):
+            with self.subTest(relative=relative):
+                source = self.home / relative
+                target = self.home / "other"
+                if source.exists():
+                    source.rename(target)
+                source.symlink_to(target)
+                try:
+                    with self.assertRaisesRegex(ValueError, "symlink"):
+                        read_home(self.home)
+                finally:
+                    source.unlink()
+                    if target.exists():
+                        target.rename(source)

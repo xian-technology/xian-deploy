@@ -6,6 +6,27 @@ import sys
 from pathlib import Path
 
 CONTAINER_HOME = Path("/var/lib/xian/malachite")
+GENESIS = Path("app/config/genesis.json")
+CONFIG = Path("node.json")
+PERSISTENT_PATHS = (
+    CONFIG,
+    GENESIS,
+    Path("app/config/xian.toml"),
+    Path("app/xian"),
+    Path("consensus/chain.redb"),
+    Path("consensus/consensus.wal"),
+)
+
+
+def direct_path(home: Path, relative: Path) -> bool:
+    if not relative.parts or ".." in relative.parts:
+        return False
+    path = home
+    for part in relative.parts:
+        path /= part
+        if path.is_symlink():
+            return False
+    return True
 
 
 def signing_state_is_persistent(home: Path, config: dict) -> bool:
@@ -20,22 +41,19 @@ def signing_state_is_persistent(home: Path, config: dict) -> bool:
         relative = (CONTAINER_HOME / journal).relative_to(CONTAINER_HOME)
     except ValueError:
         return False
-    if not relative.parts or ".." in relative.parts:
-        return False
-    path = home
-    for part in relative.parts:
-        path /= part
-        if path.is_symlink():
-            return False
-    return True
+    return direct_path(home, relative)
 
 
 def read_home(home: Path) -> dict:
+    # A host symlink can point to different bytes or an ephemeral store inside Docker.
+    for relative in PERSISTENT_PATHS:
+        if not direct_path(home, relative):
+            raise ValueError(f"prepared home path contains a symlink: {relative}")
     digest = hashlib.sha256()
-    with (home / "app/config/genesis.json").open("rb") as genesis:
+    with (home / GENESIS).open("rb") as genesis:
         for block in iter(lambda: genesis.read(128 * 1024), b""):
             digest.update(block)
-    with (home / "node.json").open(encoding="utf-8") as source:
+    with (home / CONFIG).open(encoding="utf-8") as source:
         config = json.load(source)
     return {
         "genesis_sha256": digest.hexdigest(),
