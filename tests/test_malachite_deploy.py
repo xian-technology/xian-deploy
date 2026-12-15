@@ -8,7 +8,7 @@ import subprocess
 import sys
 import tempfile
 
-from test_release_auth import IMAGE, signed_release
+from test_release_auth import IMAGE, Ceremony
 
 from ansible_harness import REPO_ROOT, PlaybookTestCase, load_yaml, requires_ansible, run_play
 
@@ -52,7 +52,7 @@ class MalachiteDeployTest(PlaybookTestCase):
         super().setUpClass()
         work = tempfile.TemporaryDirectory()
         cls.addClassCleanup(work.cleanup)
-        args = signed_release(work.name)
+        args = Ceremony(work.name).arguments()
         cls.approval = dict(zip(args[::2], args[1::2]))
 
     def setUp(self):
@@ -118,8 +118,9 @@ class MalachiteDeployTest(PlaybookTestCase):
             "xian_malachite_peer_tls_pin": "f" * 64,
             "xian_malachite_release_manifest": str(self.approval["--manifest"]),
             "xian_malachite_release_state": str(self.workdir / "approved.db"),
-            "xian_malachite_release_pins": str(self.approval["--pins"]),
-            "xian_malachite_release_signatures": str(self.approval["--signatures"]),
+            "xian_malachite_release_root": str(self.approval["--root"]),
+            "xian_malachite_release_root_sha256": self.approval["--root-sha256"],
+            "xian_malachite_release_repository": str(self.approval["--repository"]),
             "xian_malachite_release_sequence": 9,
             "xian_malachite_release_expires": int(self.approval["--expires"]),
             "xian_malachite_private_ip": "10.0.0.2",
@@ -364,8 +365,8 @@ class MalachiteDeployTest(PlaybookTestCase):
 
     def test_requires_offline_approval_before_any_container_action(self):
         self.binary_dir.joinpath("docker").unlink()
-        result = self.preflight(xian_malachite_release_signatures=str(self.home))
-        self.assertPlayFailed(result, "release threshold")
+        result = self.preflight(xian_malachite_release_repository=str(self.home))
+        self.assertPlayFailed(result, "timestamp.json")
         self.assertNotIn("Fetch the signed", result.stdout)
 
     def test_requires_inventory_peer_and_config_pins(self):

@@ -5,8 +5,10 @@ on Linux hosts. `xian-cli` prepares each node home from an approved genesis.
 Deploying a fresh chain requires a private peer network and an approved image
 and release manifest. The controller checks Cosign and requires three of
 five [offline SLH-DSA approvals](roles/xian_malachite/README.md#offline-release-approval)
-before pulling or running a release. Provision the verifier, five public
-keys and the peer roster independently.
+before pulling or running a release. Provision the verifier, TUF bootstrap
+root, root digest and peer roster independently. Install `requirements-tuf.txt`
+in the controller's Ansible environment. Keep the trusted metadata database
+across upgrades and root rotations.
 
 ## Quick Start
 

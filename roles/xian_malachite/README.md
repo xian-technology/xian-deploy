@@ -33,8 +33,9 @@ Set these variables in the private inventory for each host.
 | `xian_malachite_image` | Released image reference with its `@sha256:` digest |
 | `xian_malachite_release_manifest_sha256` | Trusted SHA-256 of the signed Stack release manifest |
 | `xian_malachite_release_manifest` | Absolute controller path to the exact release manifest |
-| `xian_malachite_release_pins` | Absolute controller path to the trusted JSON array of five release public keys |
-| `xian_malachite_release_signatures` | Absolute controller path to the directory of detached approvals |
+| `xian_malachite_release_root` | Absolute controller path to the independently trusted bootstrap root |
+| `xian_malachite_release_root_sha256` | Independently verified SHA-256 of that bootstrap file |
+| `xian_malachite_release_repository` | Absolute controller directory with the TUF metadata bundle |
 | `xian_malachite_release_state` | Persistent controller SQLite file, one absolute path per release channel |
 | `xian_malachite_release_sequence` | Approved increasing release number |
 | `xian_malachite_release_expires` | Signed expiry in Unix seconds |
@@ -69,69 +70,148 @@ paths. A journal in the container's writable layer would be lost on upgrade.
 
 ## Offline release approval
 
-Use the reviewed verifier at `roles/xian_malachite/files/release_auth.py`
-from a trusted checkout. Install Python 3.10+ and OpenSSL 3.5+ with
-SLH-DSA-SHA2-192s support on the controller and offline signing systems.
-The controller still needs Cosign. Keep approval keys separate from peer,
-validator, account and CI credentials.
+Use a reviewed checkout of this repository, OpenSSL 3.5+ with
+SLH-DSA-SHA2-192s, and a Python environment with the packages in
+`requirements-tuf.txt`. Install them in the controller's Ansible Python
+environment with `python3 -m pip install --require-hashes -r requirements-tuf.txt`.
+Preinstall the same verified packages on the signing systems.
+Keep Cosign on the controller. Never install a verifier or a bootstrap
+root supplied solely by the release being checked.
 
-1. Five independent custodians each generate one key on a separate offline
-   system in a private directory. Protect the unencrypted 0600 PEM on
-   encrypted offline storage. Transfer only the printed 96-character
-   lowercase public key to the controller over an independently authenticated
-   channel. Compare all five values before pinning them in a JSON array at
-   `$PINS`. Keep the pins, verifier and inventory outside the release download.
-2. Each custodian independently verifies the build inputs, exact released
-   manifest bytes, and fully qualified immutable image reference. Agree on a
-   positive, increasing sequence and an absolute Unix expiry in seconds.
-   Each approving custodian signs locally into an existing empty directory.
-3. Collect the detached `<public-key>.sig` files from at least three custodians
-   into `$SIGNATURES` on the controller. Transfer no private material. Check
-   the inventory digest and perform a standalone verification before applying
-   the playbook.
+This profile uses [python-tuf](https://theupdateframework.readthedocs.io/)
+with a local metadata source. Xian adds the `xian-slh-dsa` key type,
+`slh-dsa-sha2-192s` scheme and signed `xian_role` field. Stock clients need
+this adapter to understand the keys. Each key ID is SHA-256 of the canonical
+TUF public key object. Signatures cover the canonical JSON signed object.
+Each metadata file is limited to 1 MiB. The release manifest limit is 16 MiB.
 
-Run these commands from the deployment repository in the corresponding
-environment. The variables refer to the independently agreed values above.
+### Establish trust
+
+1. Generate independent keys per role and custodian. Use
+   `python3 roles/xian_malachite/files/release_auth.py keygen --key "$KEY"`
+   on each signing system. Protect each unencrypted 0600 PEM on encrypted
+   storage. Only the printed 96-digit public value leaves the signing system.
+2. Collect verified public values in `policy.json`. Use a JSON object with
+   one array per role below. The policy is a publisher input. Controllers
+   rely on the pinned initial root and its authenticated successors.
+3. Review the initial root and verify its signatures and exact SHA-256 on
+   independent machines. Give the controller a trusted copy outside the
+   release directory. Pin its absolute path and SHA-256 separately. Preserve
+   that initial pin through every rotation.
+
+| Role | Authority | Keys |
+|---|---|---|
+| `root` | Authorize root, targets, snapshot and timestamp keys | 3 of 5 cold keys |
+| `targets` | Delegate both namespaces, without signing artifacts directly | 3 of 5 |
+| `releases` | Authorize `releases/malachite/release-manifest.json` and the image digest, sequence and Unix expiry | 3 of 5 |
+| `checkpoints` | Authorize `checkpoints/malachite/checkpoint.json` | 3 of 5 |
+| `snapshot` | Bind exact signed targets metadata by version, length and SHA-256 | 1–5 keys |
+| `timestamp` | Bind the signed snapshot with a short expiry | 1–5 keys |
+
+Use distinct custodians within each threshold and disjoint key sets across
+roles. Online roles default to threshold one. Set the optional policy field
+`"thresholds": {"timestamp": 2, "snapshot": 2}` for two signatures each
+with enough separate keys. For a further path delegation, add a five-key
+array named `releases-native` and the policy field
+`"children": {"releases": {"releases-native": "releases/malachite/*"}}`.
+Prepare the parent without a manifest, publish the child with the manifest,
+and include both in the snapshot. All paths are terminating and descendants
+must stay within their parent's namespace.
+
+### Prepare and sign
+
+Run the following from the deployment repository. Create a private staging
+directory and an empty signature directory for every role and version.
+Use absolute paths. Choose expiry values in Unix seconds appropriate to the
+role. The root typically outlives targets, and timestamp metadata should
+expire first.
 
 ```bash
 tool=roles/xian_malachite/files/release_auth.py
-
-# Each custodian, once
-python3 "$tool" keygen --key "$OFFLINE_KEY"
-
-# Each approving custodian, for this release
-python3 "$tool" sign --key "$OFFLINE_KEY" --manifest "$MANIFEST" \
-  --image "$IMAGE" --sequence "$SEQUENCE" --expires "$EXPIRES" \
-  --signatures "$OUTBOX"
-
-# Controller, read-only review
-python3 "$tool" verify --pins "$PINS" --manifest "$MANIFEST" \
-  --manifest-sha256 "$MANIFEST_SHA256" --image "$IMAGE" \
-  --sequence "$SEQUENCE" --expires "$EXPIRES" --signatures "$SIGNATURES"
+python3 "$tool" prepare --role root --policy "$POLICY" --version 1 \
+  --expires "$ROOT_EXPIRY" --out "$DRAFT"
 ```
 
-The signed bytes start with ASCII `XIAN-MALACHITE-RELEASE` and bytes
-`00 01`, followed by sorted, compact ASCII JSON containing `expires`,
-`image`, `manifest_bytes`, `manifest_sha256` and `sequence`. Expiry, byte count
-and sequence are integers. OpenSSL signs this
-message directly with pure SLH-DSA-SHA2-192s and the empty context.
+For each draft, independently review its signed contents before signing it.
+Each authorized custodian signs the identical draft offline and returns only
+the detached `<keyid>.sig`. Collect those files into `$SIGNATURES` for that
+draft. Assemble each envelope in a private local repository.
 
-Deploy, upgrade and restart always pass `--state`. The trusted controller
-records the approved statement in SQLite after Cosign and threshold checks,
-before pulling or launching a container. Keep one absolute path per release
-channel in a protected persistent directory. An identical approval can be
-retried. Changed metadata, including a renewed expiry or a planned return to
-an earlier image, needs a higher sequence and fresh signatures. Renew before
-expiry so restarts remain possible. Stop and status remain available.
+```bash
+python3 "$tool" sign --key "$KEY" --metadata "$DRAFT" --signatures "$OUTBOX"
+python3 "$tool" publish --metadata "$DRAFT" --signatures "$SIGNATURES" \
+  --repository "$REPOSITORY"
+```
 
-Protect the clock, database and backups. Losing or reverting this database
-can lose rollback protection. On first installation or recovery independently
-confirm the latest sequence and statement with the custodians. Reprovision
-pins out of band when rotating keys. This scheme covers the native node
-image and release manifest only. It has no delegated TUF root, automatic
-key rotation, or coverage of unrelated packages or downloads. Direct Docker
-commands bypass the playbook. Use only a previously verified digest for
-manual recovery.
+Repeat preparation, signing and assembly in the following order. Finish
+each envelope before preparing its dependents. These examples use version
+one. The checkpoint role can remain dormant until a checkpoint is available.
+
+```bash
+python3 "$tool" prepare --role targets --policy "$POLICY" --version 1 \
+  --expires "$TARGETS_EXPIRY" --out "$TARGETS_DRAFT"
+python3 "$tool" prepare --role releases --policy "$POLICY" --version 1 \
+  --expires "$EXPIRES" --image "$IMAGE" --sequence "$SEQUENCE" \
+  --manifest "$MANIFEST" --out "$RELEASE_DRAFT"
+
+# After assembling the two signed files above
+python3 "$tool" prepare --role snapshot --policy "$POLICY" --version 1 \
+  --include "$REPOSITORY/1.targets.json" --include "$REPOSITORY/1.releases.json" \
+  --expires "$SNAPSHOT_EXPIRY" --out "$SNAPSHOT_DRAFT"
+
+# After assembling the snapshot
+python3 "$tool" prepare --role timestamp --policy "$POLICY" --version 1 \
+  --include "$REPOSITORY/1.snapshot.json" --expires "$TIMESTAMP_EXPIRY" \
+  --out "$TIMESTAMP_DRAFT"
+```
+
+`publish` assembles files locally. It does not certify their signatures.
+Verify the complete staged set against a trusted root and independent
+inventory values before distribution. Copy versioned files first, then
+replace `timestamp.json` atomically. Keep all intermediate roots available.
+
+```bash
+python3 "$tool" verify --root "$ROOT" --root-sha256 "$ROOT_SHA256" \
+  --repository "$REPOSITORY" --state "$STATE" --manifest "$MANIFEST" \
+  --manifest-sha256 "$MANIFEST_SHA256" --image "$IMAGE" \
+  --sequence "$SEQUENCE" --expires "$EXPIRES"
+```
+
+The state file is writable. Use a protected copy for prepublication testing.
+For checkpoint approval, prepare `--role checkpoints --checkpoint "$CHECKPOINT"`
+with its own version and expiry. Include its signed metadata in the snapshot
+and renew the timestamp. Run `verify-checkpoint` with the same root, root
+digest, repository, state and `--checkpoint "$CHECKPOINT"`. This checks
+the exact checkpoint descriptor bytes. Independently validate the chain,
+height, archive hash and consensus certificates before restoring data.
+
+### Rotate, revoke and recover
+
+- For any top-level key change, issue root version **N+1**. Have both the
+  previous and new root quorums sign that one draft. Combine the two sets
+  of signatures before assembly. An unchanged key can count once in each
+  quorum. Never skip versions. Refresh metadata signed by changed keys.
+- Rotate delegated keys by publishing a higher version of the parent
+  delegation and a higher version of the child signed by the replacement
+  quorum. Regenerate snapshot and timestamp. Keep the metadata entries for
+  previously published roles in subsequent snapshots. A retired child can
+  be made unreachable by removing its delegation from the parent.
+- Renew timestamp metadata with a higher version before it expires. For
+  changed release content or expiry, use a higher release sequence and
+  increment the affected metadata versions. Retry an identical approval
+  without changing its sequence. An intentional image rollback requires
+  a newly approved higher sequence.
+- Deploy, upgrade and restart use the persistent controller database.
+  Authenticated revocations persist even when later checks fail. Protect
+  the directory, database, backups and controller clock. If the state is
+  lost, independently confirm the latest trusted versions before restoring
+  service. If a root threshold is compromised, stop in-band rotation and
+  reestablish trust independently. Direct Docker operations bypass this gate.
+- When migrating from the previous flat approvals, keep the same SQLite
+  state file to retain the release sequence floor. Replace the old pins and
+  signature directory variables with the bootstrap root, root digest and
+  repository. Reapprove the current release using TUF metadata. Flat
+  signatures cannot authorize deployments after migration.
 
 ## Operations
 

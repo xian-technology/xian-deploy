@@ -1,7 +1,9 @@
-"""Exercise the actual SLH-DSA provider and the offline release CLI."""
+"""Offline publication and verification with real SLH-DSA signatures."""
 
+import copy
 import hashlib
 import json
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -9,119 +11,308 @@ import time
 import unittest
 from pathlib import Path
 
-TOOL = (
-    Path(__file__).absolute().parents[1] / "roles/xian_malachite/files/release_auth.py"
-)
+FILES = Path(__file__).absolute().parents[1] / "roles/xian_malachite/files"
+TOOL = FILES / "release_auth.py"
 IMAGE = "registry.invalid/xian-node@sha256:" + "a" * 64
+ROLES = ("root", "targets", "snapshot", "timestamp", "releases", "checkpoints")
 
 
 def command(*args, check=True):
-    return subprocess.run(
-        [sys.executable, TOOL, *args],
-        capture_output=True,
-        text=True,
-        check=check,
+    result = subprocess.run(
+        [sys.executable, TOOL, *args], capture_output=True, text=True
     )
+    if check and result.returncode:
+        raise AssertionError(result.stderr)
+    return result
 
 
-def signed_release(directory):
-    root = Path(directory)
-    manifest = root / "release-manifest.json"
-    manifest.write_text('{"consensus":{"engine":"malachite"}}\n')
-    keys = [root / f"offline-{index}" for index in range(5)]
-    pins = [command("keygen", "--key", key).stdout.strip() for key in keys]
-    trust = root / "pins.json"
-    trust.write_text(json.dumps(pins))
-    expires = str(int(time.time()) + 3600)
-    args = [
-        "--manifest",
-        manifest,
-        "--image",
-        IMAGE,
-        "--sequence",
-        "9",
-        "--expires",
-        expires,
-        "--signatures",
-        root,
-    ]
-    for key in keys[:3]:
-        command("sign", "--key", key, *args)
-    return args + [
-        "--pins",
-        trust,
-        "--manifest-sha256",
-        hashlib.sha256(manifest.read_bytes()).hexdigest(),
-    ]
+def digest(path):
+    return hashlib.sha256(path.read_bytes()).hexdigest()
 
 
-class ReleaseTest(unittest.TestCase):
+class Ceremony:
+    def __init__(self, path):
+        self.home = Path(path)
+        self.repo = self.home / "repo"
+        self.repo.mkdir()
+        self.manifest = self.home / "release-manifest.json"
+        self.manifest.write_bytes(b'{"consensus":{"engine":"malachite"}}\n')
+        self.expiry = str(int(time.time()) + 86400)
+        self.keys = {}
+        self.policy = self.home / "policy.json"
+        self.pins = {}
+        for role in ROLES:
+            self.rotate(role)
+        self.bootstrap = self.publish("root")
+        self.publish("targets")
+        self.publish("releases")
+        self.refresh()
+
+    def rotate(self, role):
+        count = 1 if role in ("snapshot", "timestamp") else 5
+        paths = [self.home / f"{role}-{time.time_ns()}-{i}" for i in range(count)]
+        self.keys[role] = paths
+        self.pins[role] = [
+            command("keygen", "--key", key).stdout.strip() for key in paths
+        ]
+        self.policy.write_text(json.dumps(self.pins))
+
+    def publish(
+        self, role, version=1, keys=None, includes=(), expires=None, checkpoint=None
+    ):
+        stage = Path(tempfile.mkdtemp(dir=self.home))
+        draft = stage / "draft.json"
+        args = [
+            "prepare",
+            "--role",
+            role,
+            "--policy",
+            self.policy,
+            "--version",
+            str(version),
+            "--expires",
+            expires or self.expiry,
+            "--out",
+            draft,
+        ]
+        if checkpoint:
+            args += ["--checkpoint", checkpoint]
+        if role.startswith("releases") and role not in self.pins.get("children", {}):
+            args += ["--manifest", self.manifest, "--image", IMAGE, "--sequence", "9"]
+        for dep in includes:
+            args += ["--include", self.repo / dep]
+        command(*args)
+        for key in self.keys[role][:3] if keys is None else keys:
+            command("sign", "--metadata", draft, "--key", key, "--signatures", stage)
+        return Path(
+            command(
+                "publish",
+                "--metadata",
+                draft,
+                "--signatures",
+                stage,
+                "--repository",
+                self.repo,
+            ).stdout.strip()
+        )
+
+    def refresh(self, version=1, targets=1, release=1):
+        self.publish(
+            "snapshot",
+            version,
+            includes=[f"{targets}.targets.json", f"{release}.releases.json"],
+        )
+        self.publish("timestamp", version, includes=[f"{version}.snapshot.json"])
+
+    def arguments(self):
+        return [
+            "--image",
+            IMAGE,
+            "--manifest",
+            self.manifest,
+            "--manifest-sha256",
+            digest(self.manifest),
+            "--sequence",
+            "9",
+            "--expires",
+            self.expiry,
+            "--root",
+            self.bootstrap,
+            "--root-sha256",
+            digest(self.bootstrap),
+            "--repository",
+            self.repo,
+            "--state",
+            self.home / "approved.db",
+        ]
+
+
+class RotationTest(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        temp = tempfile.TemporaryDirectory()
+        cls.addClassCleanup(temp.cleanup)
+        cls.c = Ceremony(temp.name)
+
     def setUp(self):
-        directory = tempfile.TemporaryDirectory()
-        self.addCleanup(directory.cleanup)
-        self.root = Path(directory.name)
-        self.args = signed_release(self.root)
+        temp = tempfile.TemporaryDirectory()
+        self.addCleanup(temp.cleanup)
+        self.work = Path(temp.name)
+        self.repo = shutil.copytree(self.c.repo, self.work / "repo")
+        self.args = self.c.arguments()
+        self.args[self.args.index("--repository") + 1] = self.repo
+        self.args[-1] = self.work / "state.db"
 
-    def rejected(self, reason, **changes):
-        args = self.args.copy()
-        for option, value in changes.items():
-            args[args.index("--" + option.replace("_", "-")) + 1] = value
-        result = command("verify", *args, check=False)
-        self.assertNotEqual(result.returncode, 0)
-        self.assertIn(reason, result.stderr)
-
-    def test_exact_release_requires_independent_signatures(self):
+    def test_signed_metadata_matches_exact_manifest_and_image(self):
         command("verify", *self.args)
-        self.rejected("threshold", image=IMAGE[:-1] + "b")
-        self.rejected("threshold", sequence="8")
-        self.rejected("threshold", expires="4102444800")
-        self.rejected("expired", expires="1")
-        self.rejected("digest", manifest_sha256="b" * 64)
-        manifest = self.root / "release-manifest.json"
-        manifest.write_bytes(manifest.read_bytes() + b" ")
-        self.rejected(
-            "threshold",
-            manifest_sha256=hashlib.sha256(manifest.read_bytes()).hexdigest(),
-        )
+        command("verify", *self.args)
+        for arg, value in [
+            ("--image", IMAGE[:-1] + "b"),
+            ("--sequence", "10"),
+            ("--expires", "4102444800"),
+            ("--root-sha256", "c" * 64),
+            ("--manifest-sha256", "f" * 64),
+        ]:
+            changed = self.args.copy()
+            changed[changed.index(arg) + 1] = value
+            self.assertNotEqual(
+                command("verify", *changed, check=False).returncode, 0, arg
+            )
 
-    def test_persistent_floor_rejects_an_older_valid_approval_and_equivocation(self):
-        state = self.root / "approvals.sqlite"
-        command("verify", *self.args, "--state", state)
-        command("verify", *self.args, "--state", state)
-        for version in ("8", "9", "10"):
-            signatures = self.root / version
-            signatures.mkdir()
-            args = self.args.copy()
-            args[args.index("--sequence") + 1] = version
-            args[args.index("--expires") + 1] = "4102444800"
-            args[args.index("--signatures") + 1] = signatures
-            for index in range(3):
-                command("sign", "--key", self.root / f"offline-{index}", *args[:-4])
-            result = command("verify", *args, "--state", state, check=False)
-            if version == "10":
-                self.assertEqual(result.returncode, 0, result.stderr)
-            else:
-                self.assertIn("rollback", result.stderr)
+    def test_threshold_and_metadata_integrity(self):
+        for name in (
+            "timestamp.json",
+            "1.snapshot.json",
+            "1.targets.json",
+            "1.releases.json",
+        ):
+            path = self.repo / name
+            raw = path.read_bytes()
+            obj = json.loads(raw)
+            obj["signatures"].pop()
+            path.write_text(json.dumps(obj))
+            self.assertNotEqual(
+                command("verify", *self.args, check=False).returncode, 0, name
+            )
+            path.write_bytes(raw)
 
-    def test_duplicate_keys_copied_signatures_and_unsafe_secrets(self):
-        first, second, _ = sorted(self.root.glob("*.sig"))
-        first.write_bytes(second.read_bytes())
-        self.rejected("threshold")
-        first.unlink()
-        self.rejected("threshold")
-        pins = self.root / "pins.json"
-        pins.write_text(json.dumps([json.loads(pins.read_text())[0]] * 5))
-        self.rejected("distinct")
-        key = self.root / "offline-0"
-        self.assertEqual(key.stat().st_mode & 0o777, 0o600)
-        self.assertNotEqual(command("keygen", "--key", key, check=False).returncode, 0)
-        weaker = self.root / "other-algorithm.pem"
+    def clone_ceremony(self):
+        c = copy.deepcopy(self.c)
+        c.repo = self.repo
+        c.home = self.work
+        c.policy = self.work / "policy.json"
+        c.policy.write_text(json.dumps(c.pins))
+        return c
+
+    def reject(self):
+        result = command("verify", *self.args, check=False)
+        self.assertNotEqual(result.returncode, 0)
+        return result.stderr
+
+    def test_root_requires_both_quorums_and_no_skips(self):
+        c = self.clone_ceremony()
+        old = c.keys["root"]
+        c.rotate("root")
+        for keys in [old[:3], c.keys["root"][:3], old[:3] + c.keys["root"][:3]]:
+            path = c.publish("root", 2, keys)
+            if len(keys) == 3:
+                self.reject()
+                path.unlink()
+        command("verify", *self.args)
+        c.publish("root", 3, old[:3])
+        self.reject()
+        (self.repo / "3.root.json").rename(self.repo / "4.root.json")
+        self.reject()
+
+    def test_revocation_survives_failed_child_and_restart(self):
+        c = self.clone_ceremony()
+        command("verify", *self.args)
+        c.rotate("targets")
+        c.publish("root", 2)
+        self.reject()
+        # Withholding the new root must never restore the old targets key.
+        (self.repo / "2.root.json").unlink()
+        self.reject()
+        c.publish("targets", 2)
+        c.refresh(2, targets=2)
+        command("verify", *self.args)
+        shutil.copyfile(self.c.repo / "timestamp.json", self.repo / "timestamp.json")
+        self.reject()
+
+    def test_delegation_rotation_and_role_substitution(self):
+        c = self.clone_ceremony()
+        c.rotate("releases")
+        c.publish("targets", 2)
+        c.refresh(2, targets=2)
+        self.reject()
+        c.publish("releases", 2, keys=c.keys["checkpoints"][:3])
+        c.refresh(3, targets=2, release=2)
+        self.reject()
+        c.publish("releases", 3)
+        c.refresh(4, targets=2, release=3)
+        command("verify", *self.args)
+
+    def test_rejects_reuse_and_other_algorithms(self):
+        c = self.clone_ceremony()
+        c.pins["targets"][0] = c.pins["root"][0]
+        c.policy.write_text(json.dumps(c.pins))
+        with self.assertRaisesRegex(AssertionError, "distinct"):
+            c.publish("root", 2)
+        key = self.work / "weak"
         subprocess.run(
-            ["openssl", "genpkey", "-algorithm", "ED25519", "-out", weaker], check=True
+            ["openssl", "genpkey", "-algorithm", "ED25519", "-out", key], check=True
         )
-        weaker.chmod(0o600)
-        result = command("sign", "--key", weaker, *self.args[:-4], check=False)
-        self.assertIn("expected SLH-DSA-SHA2-192s", result.stderr)
+        key.chmod(0o600)
+        with self.assertRaisesRegex(AssertionError, "expected SLH-DSA"):
+            c.publish("releases", 2, keys=[key])
         key.chmod(0o644)
-        result = command("sign", "--key", key, *self.args[:-4], check=False)
-        self.assertIn("private", result.stderr)
+        with self.assertRaisesRegex(AssertionError, "private"):
+            c.publish("releases", 2, keys=[key])
+        self.assertNotEqual(command("keygen", "--key", key, check=False).returncode, 0)
+
+    def test_expired_timestamp_and_mixed_snapshot(self):
+        c = self.clone_ceremony()
+        c.publish(
+            "timestamp",
+            2,
+            includes=["1.snapshot.json"],
+            expires=str(int(time.time()) + 5),
+        )
+        time.sleep(5)
+        self.reject()
+        c.publish("timestamp", 3, includes=["1.snapshot.json"])
+        command("verify", *self.args)
+        c.publish("snapshot", 2, includes=["1.targets.json", "1.releases.json"])
+        shutil.copyfile(self.repo / "2.snapshot.json", self.repo / "1.snapshot.json")
+        self.reject()
+
+    def test_scoped_nested_release_and_independent_checkpoint(self):
+        c = self.clone_ceremony()
+        c.pins["children"] = {"releases": {"releases-native": "releases/malachite/*"}}
+        c.rotate("releases-native")
+        c.publish("releases", 2)
+        c.publish("releases-native")
+        checkpoint = self.work / "checkpoint.json"
+        checkpoint.write_bytes(b'{"height":123,"chain_id":"local"}')
+        c.publish("checkpoints", checkpoint=checkpoint)
+        c.publish(
+            "snapshot",
+            2,
+            includes=[
+                "1.targets.json",
+                "2.releases.json",
+                "1.releases-native.json",
+                "1.checkpoints.json",
+            ],
+        )
+        c.publish("timestamp", 2, includes=["2.snapshot.json"])
+        command("verify", *self.args)
+        args = [
+            "verify-checkpoint",
+            "--checkpoint",
+            checkpoint,
+            *self.args[self.args.index("--root") :],
+        ]
+        command(*args)
+        checkpoint.write_bytes(b"{}")
+        self.assertNotEqual(command(*args, check=False).returncode, 0)
+
+    def test_online_key_rotation_and_freshness(self):
+        c = self.clone_ceremony()
+        command("verify", *self.args)
+        c.rotate("timestamp")
+        c.rotate("snapshot")
+        c.publish("root", 2)
+        self.reject()
+        c.refresh(2)
+        command("verify", *self.args)
+
+    def test_release_sequence_floor_survives_migration(self):
+        import sqlite3
+
+        with sqlite3.connect(self.args[-1]) as db:
+            db.execute(
+                "CREATE TABLE approvals(version INTEGER PRIMARY KEY,digest TEXT NOT NULL)"
+            )
+            db.execute("INSERT INTO approvals VALUES (10,'newer')")
+        self.assertIn("release rollback", self.reject())

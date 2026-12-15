@@ -8,8 +8,9 @@
       - xian_malachite_release_manifest_sha256 | default('') is match('^[0-9a-f]{64}$')
       - xian_malachite_release_state | default('') is match('^/')
       - xian_malachite_release_manifest | default('') is match('^/')
-      - xian_malachite_release_pins | default('') is match('^/')
-      - xian_malachite_release_signatures | default('') is match('^/')
+      - xian_malachite_release_root_sha256 | default('') is match('^[0-9a-f]{64}$')
+      - xian_malachite_release_root | default('') is match('^/')
+      - xian_malachite_release_repository | default('') is match('^/')
       - xian_malachite_release_sequence | default(0) | int > 0
       - xian_malachite_release_expires | default(0) | int > 0
       - xian_malachite_peer_tls_pin | default('') is match('^[0-9a-f]{64}$')
@@ -62,7 +63,7 @@
   become: false
   changed_when: false
 
-- name: Require offline SLH-DSA release approval on the controller
+- name: Require TUF delegation and SLH-DSA release approval on the controller
   ansible.builtin.command:
     expand_argument_vars: false
     argv:
@@ -81,10 +82,12 @@
       - "{{ xian_malachite_release_expires | string }}"
       - --state
       - "{{ xian_malachite_release_state }}"
-      - --pins
-      - "{{ xian_malachite_release_pins }}"
-      - --signatures
-      - "{{ xian_malachite_release_signatures }}"
+      - --root-sha256
+      - "{{ xian_malachite_release_root_sha256 }}"
+      - --root
+      - "{{ xian_malachite_release_root }}"
+      - --repository
+      - "{{ xian_malachite_release_repository }}"
   delegate_to: localhost
   become: false
   changed_when: false
