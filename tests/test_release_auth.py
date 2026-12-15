@@ -9,6 +9,7 @@ import sys
 import tempfile
 import time
 import unittest
+from contextlib import closing
 from pathlib import Path
 
 FILES = Path(__file__).absolute().parents[1] / "roles/xian_malachite/files"
@@ -323,7 +324,7 @@ class RotationTest(unittest.TestCase):
     def test_release_sequence_floor_survives_migration(self):
         import sqlite3
 
-        with sqlite3.connect(self.args[-1]) as db:
+        with closing(sqlite3.connect(self.args[-1])) as db, db:
             db.execute(
                 "CREATE TABLE approvals(version INTEGER PRIMARY KEY,digest TEXT NOT NULL)"
             )
