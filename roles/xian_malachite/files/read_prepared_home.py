@@ -10,6 +10,7 @@ GENESIS = Path("app/config/genesis.json")
 CONFIG = Path("node.json")
 PERSISTENT_PATHS = (
     CONFIG,
+    Path("peer-tls.key"),
     GENESIS,
     Path("app/config/xian.toml"),
     Path("app/xian"),
@@ -53,11 +54,12 @@ def read_home(home: Path) -> dict:
     with (home / GENESIS).open("rb") as genesis:
         for block in iter(lambda: genesis.read(128 * 1024), b""):
             digest.update(block)
-    with (home / CONFIG).open(encoding="utf-8") as source:
-        config = json.load(source)
+    raw = (home / CONFIG).read_bytes()
+    config = json.loads(raw)
     return {
         "genesis_sha256": digest.hexdigest(),
         "config": config,
+        "config_sha256": hashlib.sha256(raw).hexdigest(),
         "signing_state_is_persistent": signing_state_is_persistent(home, config),
     }
 

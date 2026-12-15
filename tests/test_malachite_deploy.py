@@ -6,6 +6,9 @@ import os
 import shutil
 import subprocess
 import sys
+import tempfile
+
+from test_release_auth import IMAGE, signed_release
 
 from ansible_harness import REPO_ROOT, PlaybookTestCase, load_yaml, requires_ansible, run_play
 
@@ -44,6 +47,14 @@ class MalachiteDeployTest(PlaybookTestCase):
                 self.assertEqual(imported["ansible.builtin.import_playbook"], "malachite.yml")
                 self.assertEqual(imported["vars"]["xian_malachite_action"], action)
 
+    @classmethod
+    def setUpClass(cls):
+        super().setUpClass()
+        work = tempfile.TemporaryDirectory()
+        cls.addClassCleanup(work.cleanup)
+        args = signed_release(work.name)
+        cls.approval = dict(zip(args[::2], args[1::2]))
+
     def setUp(self):
         super().setUp()
         self.home = self.workdir / '$MALACHITE_TEST_HOME:literal,"quoted"'
@@ -56,12 +67,13 @@ class MalachiteDeployTest(PlaybookTestCase):
             "abci_addr": "/run/xian/malachite.sock",
             "data_dir": "consensus",
             "network_key": "network.key",
+            "peer_tls": {"key":"peer-tls.key","peers":[]},
             "rpc_addr": "127.0.0.1:26657",
             "p2p_addr": "/ip4/10.0.0.2/tcp/26656",
             "mempool_addr": "10.0.0.2:26658",
         }))
-        self.image = "registry.invalid/xian-node@sha256:" + "a" * 64
-        self.recipe = "b" * 64
+        self.image = IMAGE
+        self.recipe = self.approval["--manifest-sha256"]
         self.binary_dir = self.workdir / "bin"
         self.binary_dir.mkdir()
         self.write_stub(
@@ -88,7 +100,7 @@ class MalachiteDeployTest(PlaybookTestCase):
             "'target=/var/lib/xian/malachite', 'readonly']\n"
             f"    config = json.load(open({str(self.home / 'node.json')!r}))\n"
             "    address = 'validator' if config.get('validator_key') else None\n"
-            "    print(json.dumps({'chain_id': 'rehearsal', 'peer_id': 'peer', 'validator_address': address}))\n"
+            "    print(json.dumps({'chain_id': 'rehearsal', 'peer_id': 'peer', 'peer_tls_pin': 'f'*64, 'validator_address': address}))\n"
             "elif args == ['compose', '--file', 'docker-compose.yml', 'ps', '--all', '--quiet', 'node']:\n"
             "    print('node-cid')\n"
             "elif args == ['inspect', 'node-cid']:\n"
@@ -103,6 +115,13 @@ class MalachiteDeployTest(PlaybookTestCase):
             "xian_malachite_action": "deploy",
             "xian_malachite_chain_id": "rehearsal",
             "xian_malachite_peer_id": "peer",
+            "xian_malachite_peer_tls_pin": "f" * 64,
+            "xian_malachite_release_manifest": str(self.approval["--manifest"]),
+            "xian_malachite_release_state": str(self.workdir / "approved.db"),
+            "xian_malachite_release_pins": str(self.approval["--pins"]),
+            "xian_malachite_release_signatures": str(self.approval["--signatures"]),
+            "xian_malachite_release_sequence": 9,
+            "xian_malachite_release_expires": int(self.approval["--expires"]),
             "xian_malachite_private_ip": "10.0.0.2",
             "xian_malachite_home": str(self.home),
             "xian_malachite_image": self.image,
@@ -118,6 +137,7 @@ class MalachiteDeployTest(PlaybookTestCase):
         executable.chmod(0o700)
 
     def preflight(self, *, tasks_from="verify_release.yml", **overrides):
+        overrides.setdefault("xian_malachite_config_sha256", hashlib.sha256((self.home / "node.json").read_bytes()).hexdigest())
         playbook = self.workdir / "verify.yml"
         playbook.write_text(json.dumps([{
             "hosts": "localhost",
@@ -333,9 +353,24 @@ class MalachiteDeployTest(PlaybookTestCase):
         self.assertPlayFailed(self.installed_target(image="previous-image"), "Config.Image")
 
     def test_rejects_an_image_from_the_wrong_manifest(self):
+        docker = self.binary_dir / "docker"
+        docker.write_text(docker.read_text().replace(self.recipe, "c" * 64))
+        self.assertPlayFailed(self.preflight(), "xian_malachite_labels")
+
+    def test_rejects_untrusted_manifest_bytes(self):
         result = self.preflight(xian_malachite_release_manifest_sha256="c" * 64)
         self.assertNotEqual(result.returncode, 0)
-        self.assertIn("xian_malachite_labels", result.stdout)
+        self.assertIn("manifest digest", result.stdout)
+
+    def test_requires_offline_approval_before_any_container_action(self):
+        self.binary_dir.joinpath("docker").unlink()
+        result = self.preflight(xian_malachite_release_signatures=str(self.home))
+        self.assertPlayFailed(result, "release threshold")
+        self.assertNotIn("Fetch the signed", result.stdout)
+
+    def test_requires_inventory_peer_and_config_pins(self):
+        self.assertPlayFailed(self.preflight(xian_malachite_peer_tls_pin="e" * 64), "peer_tls_pin")
+        self.assertPlayFailed(self.preflight(xian_malachite_config_sha256="e" * 64), "config_sha256")
 
     def test_rejects_a_relay_outside_the_private_peer_network(self):
         destination = self.home / "node.json"

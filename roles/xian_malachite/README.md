@@ -17,6 +17,13 @@ listens for RPC on 127.0.0.1:26657. A replica has a networking identity and runs
 without a validator signing key. An optional metrics listener uses 26660 on the
 same private interface.
 
+Provision `peer-tls.key` independently with `xian-malachite peer-keygen`
+and verify each remote peer ID and TLS pin before preparing the home.
+Pass `--peer-tls-key` and `--peer-roster` to the CLI. Keep the approved
+`node.json` bytes unchanged after preparation. Inventory pins cover the
+entire configuration, including the peer roster. Changing a roster requires
+reviewing and updating its digest and restarting affected nodes.
+
 Set these variables in the private inventory for each host.
 
 | Variable | Value |
@@ -25,6 +32,14 @@ Set these variables in the private inventory for each host.
 | `xian_malachite_genesis_sha256` | Trusted SHA-256 of the entire genesis file |
 | `xian_malachite_image` | Released image reference with its `@sha256:` digest |
 | `xian_malachite_release_manifest_sha256` | Trusted SHA-256 of the signed Stack release manifest |
+| `xian_malachite_release_manifest` | Absolute controller path to the exact release manifest |
+| `xian_malachite_release_pins` | Absolute controller path to the trusted JSON array of five release public keys |
+| `xian_malachite_release_signatures` | Absolute controller path to the directory of detached approvals |
+| `xian_malachite_release_state` | Persistent controller SQLite file, one absolute path per release channel |
+| `xian_malachite_release_sequence` | Approved increasing release number |
+| `xian_malachite_release_expires` | Signed expiry in Unix seconds |
+| `xian_malachite_peer_tls_pin` | Local transport pin printed by preparation |
+| `xian_malachite_config_sha256` | Reviewed `config_sha256` from preparation |
 | `xian_malachite_signer_identity` and `xian_malachite_signer_issuer` | Exact certificate identity and OIDC issuer for the trusted Stack release workflow |
 | `xian_malachite_home` | Absolute remote path of the prepared home |
 | `xian_malachite_private_ip` | This host's RFC 1918 peer interface |
@@ -51,6 +66,74 @@ and consensus WAL together. Keep the local validator journal in the mounted
 home, normally at `validator.key.signing.redb`. Deployment rejects a
 `signing_state` outside that volume, parent traversal, or symlinked journal
 paths. A journal in the container's writable layer would be lost on upgrade.
+
+## Offline release approval
+
+Use the reviewed verifier at `roles/xian_malachite/files/release_auth.py`
+from a trusted checkout. Install Python 3.10+ and OpenSSL 3.5+ with
+SLH-DSA-SHA2-192s support on the controller and offline signing systems.
+The controller still needs Cosign. Keep approval keys separate from peer,
+validator, account and CI credentials.
+
+1. Five independent custodians each generate one key on a separate offline
+   system in a private directory. Protect the unencrypted 0600 PEM on
+   encrypted offline storage. Transfer only the printed 96-character
+   lowercase public key to the controller over an independently authenticated
+   channel. Compare all five values before pinning them in a JSON array at
+   `$PINS`. Keep the pins, verifier and inventory outside the release download.
+2. Each custodian independently verifies the build inputs, exact released
+   manifest bytes, and fully qualified immutable image reference. Agree on a
+   positive, increasing sequence and an absolute Unix expiry in seconds.
+   Each approving custodian signs locally into an existing empty directory.
+3. Collect the detached `<public-key>.sig` files from at least three custodians
+   into `$SIGNATURES` on the controller. Transfer no private material. Check
+   the inventory digest and perform a standalone verification before applying
+   the playbook.
+
+Run these commands from the deployment repository in the corresponding
+environment. The variables refer to the independently agreed values above.
+
+```bash
+tool=roles/xian_malachite/files/release_auth.py
+
+# Each custodian, once
+python3 "$tool" keygen --key "$OFFLINE_KEY"
+
+# Each approving custodian, for this release
+python3 "$tool" sign --key "$OFFLINE_KEY" --manifest "$MANIFEST" \
+  --image "$IMAGE" --sequence "$SEQUENCE" --expires "$EXPIRES" \
+  --signatures "$OUTBOX"
+
+# Controller, read-only review
+python3 "$tool" verify --pins "$PINS" --manifest "$MANIFEST" \
+  --manifest-sha256 "$MANIFEST_SHA256" --image "$IMAGE" \
+  --sequence "$SEQUENCE" --expires "$EXPIRES" --signatures "$SIGNATURES"
+```
+
+The signed bytes start with ASCII `XIAN-MALACHITE-RELEASE` and bytes
+`00 01`, followed by sorted, compact ASCII JSON containing `expires`,
+`image`, `manifest_bytes`, `manifest_sha256` and `sequence`. Expiry, byte count
+and sequence are integers. OpenSSL signs this
+message directly with pure SLH-DSA-SHA2-192s and the empty context.
+
+Deploy, upgrade and restart always pass `--state`. The trusted controller
+records the approved statement in SQLite after Cosign and threshold checks,
+before pulling or launching a container. Keep one absolute path per release
+channel in a protected persistent directory. An identical approval can be
+retried. Changed metadata, including a renewed expiry or a planned return to
+an earlier image, needs a higher sequence and fresh signatures. Renew before
+expiry so restarts remain possible. Stop and status remain available.
+
+Protect the clock, database and backups. Losing or reverting this database
+can lose rollback protection. On first installation or recovery independently
+confirm the latest sequence and statement with the custodians. Reprovision
+pins out of band when rotating keys. This scheme covers the native node
+image and release manifest only. It has no delegated TUF root, automatic
+key rotation, or coverage of unrelated packages or downloads. Direct Docker
+commands bypass the playbook. Use only a previously verified digest for
+manual recovery.
+
+## Operations
 
 ### Validator clock
 

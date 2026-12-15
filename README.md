@@ -3,7 +3,10 @@
 `xian-deploy` uses Ansible to run signed Malachite node images from `xian-stack`
 on Linux hosts. `xian-cli` prepares each node home from an approved genesis.
 Deploying a fresh chain requires a private peer network and an approved image
-and release manifest.
+and release manifest. The controller checks Cosign and requires three of
+five [offline SLH-DSA approvals](roles/xian_malachite/README.md#offline-release-approval)
+before pulling or running a release. Provision the verifier, five public
+keys and the peer roster independently.
 
 ## Quick Start
 

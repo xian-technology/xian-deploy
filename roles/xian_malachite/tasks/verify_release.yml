@@ -6,6 +6,14 @@
       - xian_malachite_image | default('') is match('^[a-zA-Z0-9._:/-]+@sha256:[0-9a-f]{64}$')
       - xian_malachite_genesis_sha256 | default('') is match('^[0-9a-f]{64}$')
       - xian_malachite_release_manifest_sha256 | default('') is match('^[0-9a-f]{64}$')
+      - xian_malachite_release_state | default('') is match('^/')
+      - xian_malachite_release_manifest | default('') is match('^/')
+      - xian_malachite_release_pins | default('') is match('^/')
+      - xian_malachite_release_signatures | default('') is match('^/')
+      - xian_malachite_release_sequence | default(0) | int > 0
+      - xian_malachite_release_expires | default(0) | int > 0
+      - xian_malachite_peer_tls_pin | default('') is match('^[0-9a-f]{64}$')
+      - xian_malachite_config_sha256 | default('') is match('^[0-9a-f]{64}$')
       - xian_malachite_signer_identity | default('') | length > 0
       - xian_malachite_signer_issuer | default('') | length > 0
       - xian_malachite_private_ip | default('') is match('^' ~ xian_malachite_private_prefix)
@@ -21,6 +29,8 @@
 - name: Confirm the home layout and approved listener addresses
   ansible.builtin.assert:
     that:
+      - xian_malachite_home_metadata.config_sha256 == xian_malachite_config_sha256
+      - xian_malachite_config.get('peer_tls', {}).get('key') == 'peer-tls.key'
       - xian_malachite_home_metadata.genesis_sha256 == xian_malachite_genesis_sha256
       - xian_malachite_config.get('genesis_path') == 'app/config/genesis.json'
       - xian_malachite_config.get('abci_addr') == '/run/xian/malachite.sock'
@@ -48,6 +58,33 @@
       - --certificate-oidc-issuer
       - "{{ xian_malachite_signer_issuer }}"
       - "{{ xian_malachite_image }}"
+  delegate_to: localhost
+  become: false
+  changed_when: false
+
+- name: Require offline SLH-DSA release approval on the controller
+  ansible.builtin.command:
+    expand_argument_vars: false
+    argv:
+      - "{{ ansible_playbook_python }}"
+      - "{{ role_path }}/files/release_auth.py"
+      - verify
+      - --image
+      - "{{ xian_malachite_image }}"
+      - --manifest
+      - "{{ xian_malachite_release_manifest }}"
+      - --manifest-sha256
+      - "{{ xian_malachite_release_manifest_sha256 }}"
+      - --sequence
+      - "{{ xian_malachite_release_sequence | string }}"
+      - --expires
+      - "{{ xian_malachite_release_expires | string }}"
+      - --state
+      - "{{ xian_malachite_release_state }}"
+      - --pins
+      - "{{ xian_malachite_release_pins }}"
+      - --signatures
+      - "{{ xian_malachite_release_signatures }}"
   delegate_to: localhost
   become: false
   changed_when: false
@@ -102,6 +139,7 @@
   ansible.builtin.assert:
     that:
       - xian_malachite_public_identity.chain_id == xian_malachite_chain_id
+      - xian_malachite_public_identity.peer_tls_pin == xian_malachite_peer_tls_pin
       - xian_malachite_public_identity.peer_id == xian_malachite_peer_id
       - xian_malachite_public_identity.validator_address == (xian_malachite_validator_address | default(none))
   vars:
