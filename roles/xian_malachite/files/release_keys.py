@@ -8,6 +8,7 @@ import subprocess
 import tempfile
 from pathlib import Path
 
+import slhdsa
 from securesystemslib.exceptions import UnverifiedSignatureError
 from securesystemslib.formats import encode_canonical
 from securesystemslib.signer import KEY_FOR_TYPE_AND_SCHEME, SSlibKey, Signature
@@ -84,6 +85,18 @@ def key_for(pin):
     return SlhKey(keyid, TYPE, SCHEME, descriptor["keyval"])
 
 
+def verify_independently(public, data, signature):
+    # FIPS 205 external pure mode, empty context. Only public inputs cross
+    # this boundary. A missing or malfunctioning verifier must fail closed.
+    try:
+        key = slhdsa.PublicKey.from_digest(public, slhdsa.sha2_192s)
+        valid = key.verify_pure(data, signature, ctx=b"")
+    except Exception as error:
+        raise UnverifiedSignatureError("independent SLH-DSA verifier failed") from error
+    if valid is not True:
+        raise UnverifiedSignatureError("independent SLH-DSA verification failed")
+
+
 class SlhKey(SSlibKey):
     @classmethod
     def from_dict(cls, keyid, key_dict):
@@ -101,11 +114,13 @@ class SlhKey(SSlibKey):
             )
         ):
             raise UnverifiedSignatureError("invalid SLH-DSA signature encoding")
+        raw_key = bytes.fromhex(self.keyval["public"])
+        raw_sig = bytes.fromhex(signature.signature)
         with tempfile.TemporaryDirectory() as work:
             public = Path(work) / "key.der"
-            public.write_bytes(SPKI + bytes.fromhex(self.keyval["public"]))
+            public.write_bytes(SPKI + raw_key)
             sig = Path(work) / "sig"
-            sig.write_bytes(bytes.fromhex(signature.signature))
+            sig.write_bytes(raw_sig)
             payload = Path(work) / "payload"
             payload.write_bytes(data)
             result = openssl(
@@ -125,6 +140,7 @@ class SlhKey(SSlibKey):
             )
             if result.returncode:
                 raise UnverifiedSignatureError("SLH-DSA verification failed")
+        verify_independently(raw_key, data, raw_sig)
 
 
 KEY_FOR_TYPE_AND_SCHEME[TYPE, SCHEME] = SlhKey

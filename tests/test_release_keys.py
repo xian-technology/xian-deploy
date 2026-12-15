@@ -10,6 +10,8 @@ from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import patch
 
+import slhdsa
+
 FILES = Path(__file__).absolute().parents[1] / "roles/xian_malachite/files"
 with patch.object(sys, "path", [str(FILES), *sys.path]):
     import release_keys as keys
@@ -29,6 +31,13 @@ class NistVectorTest(unittest.TestCase):
         message = bytes.fromhex(vector["message"])
         sig = Signature(key.keyid, vector["signature"].lower())
         key.verify_signature(sig, message)
+        # Neither verifier can authorize a signature on its own.
+        with patch.object(slhdsa.PublicKey, "verify_pure", return_value=False):
+            with self.assertRaises(UnverifiedSignatureError):
+                key.verify_signature(sig, message)
+        with patch.object(keys, "openssl", return_value=SimpleNamespace(returncode=0)):
+            with self.assertRaises(UnverifiedSignatureError):
+                key.verify_signature(sig, message + b"!")
         with self.assertRaises(UnverifiedSignatureError):
             key.verify_signature(sig, message + b"!")
         with self.assertRaises(UnverifiedSignatureError):
@@ -48,6 +57,16 @@ class AdapterTest(unittest.TestCase):
         with patch("builtins.print"):
             keys.keygen(self.key)
         self.public = keys.key_for(keys.public_key(keys.private_key(self.key)))
+
+    def test_independent_verification_failure_never_exports(self):
+        for failure in (False, RuntimeError("unavailable")):
+            with (
+                self.subTest(failure=failure),
+                patch.object(slhdsa.PublicKey, "verify_pure", side_effect=[failure]),
+                self.assertRaises(UnverifiedSignatureError),
+            ):
+                keys.sign(self.key, b"reviewed statement", self.home)
+            self.assertEqual(list(self.home.glob("*.sig")), [])
 
     def test_bad_provider_result_never_leaves_signer(self):
         run = keys.openssl

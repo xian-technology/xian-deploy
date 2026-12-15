@@ -83,7 +83,15 @@ with a local metadata source. Xian adds the `xian-slh-dsa` key type,
 `slh-dsa-sha2-192s` scheme and signed `xian_role` field. Stock clients need
 this adapter to understand the keys. Each key ID is SHA-256 of the canonical
 TUF public key object. Signatures cover the canonical JSON signed object.
-The adapter uses pure SLH-DSA with an empty context. A signer reads one
+The adapter requires both OpenSSL and the independent Python SLH-DSA
+implementation to accept each signature counted toward a threshold. Both
+use pure SHA2-192s with an empty context and the same canonical bytes.
+The Python verifier receives only the public key, message and signature.
+It uses hashlib, so SHA-2 primitives can share a system provider with OpenSSL.
+Install the hash-pinned universal wheel from the requirements file on the
+signing systems and controller before upgrading the verifier. Include the
+wheel when staging dependencies offline. Validators running the node image
+need no Python verifier installation. A signer reads one
 unencrypted PKCS#8 PEM from a private regular file, rejects symlinks, and
 verifies the resulting signature against the same key and bytes before
 writing it to the outbox. The publisher assembles detached signatures.
