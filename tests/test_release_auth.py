@@ -189,6 +189,16 @@ class RotationTest(unittest.TestCase):
         self.assertNotEqual(result.returncode, 0)
         return result.stderr
 
+    def test_fresh_online_metadata_cannot_bless_a_bad_delegated_signature(self):
+        ceremony = self.clone_ceremony()
+        release = self.repo / "1.releases.json"
+        doc = json.loads(release.read_bytes())
+        signature = doc["signatures"][0]
+        signature["sig"] = "0" * len(signature["sig"])
+        release.write_text(json.dumps(doc))
+        ceremony.refresh(version=2)
+        self.assertIn("2/3", self.reject())
+
     def test_root_requires_both_quorums_and_no_skips(self):
         c = self.clone_ceremony()
         old = c.keys["root"]
@@ -232,12 +242,15 @@ class RotationTest(unittest.TestCase):
         c.refresh(4, targets=2, release=3)
         command("verify", *self.args)
 
-    def test_rejects_reuse_and_other_algorithms(self):
+    def test_rejects_reused_role_keys(self):
         c = self.clone_ceremony()
         c.pins["targets"][0] = c.pins["root"][0]
         c.policy.write_text(json.dumps(c.pins))
         with self.assertRaisesRegex(AssertionError, "distinct"):
             c.publish("root", 2)
+
+    def test_signing_rejects_other_algorithms_and_public_files(self):
+        c = self.clone_ceremony()
         key = self.work / "weak"
         subprocess.run(
             ["openssl", "genpkey", "-algorithm", "ED25519", "-out", key], check=True

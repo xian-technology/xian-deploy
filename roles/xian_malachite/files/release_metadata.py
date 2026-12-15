@@ -20,7 +20,7 @@ from tuf.api.metadata import (
     Timestamp,
 )
 
-from release_keys import SIGNATURE_BYTES, SlhKey, key_for
+from release_keys import SIGNATURE_BYTES, SlhKey, key_for, read_regular
 
 TOP = ("root", "targets", "snapshot", "timestamp")
 SCOPES = {"releases": "releases/*/*", "checkpoints": "checkpoints/*/*"}
@@ -30,13 +30,7 @@ LIMIT = 1024 * 1024
 
 
 def read_file(path, maximum=LIMIT):
-    if path.is_symlink() or not path.is_file():
-        raise ValueError(f"expected regular file {path.name}")
-    with path.open("rb") as source:
-        raw = source.read(maximum + 1)
-    if len(raw) > maximum:
-        raise ValueError("file exceeds size limit")
-    return raw
+    return read_regular(path, maximum)
 
 
 def unique(pairs):
@@ -85,16 +79,46 @@ def allowed_scope(parent, child, paths):
     )
 
 
+def check_descriptor(info, maximum):
+    if type(info.length) is not int or not 1 <= info.length <= maximum:
+        raise ValueError("invalid file length")
+    if (
+        not info.hashes
+        or set(info.hashes) != {"sha256"}
+        or not re.fullmatch("[0-9a-f]{64}", info.hashes["sha256"])
+    ):
+        raise ValueError("expected one canonical SHA-256 digest")
+
+
+def check_release(custom, expires):
+    if not isinstance(custom, dict) or set(custom) != {"image", "sequence", "expires"}:
+        raise ValueError("invalid release fields")
+    if not re.fullmatch(r"[a-zA-Z0-9._:/-]+@sha256:[0-9a-f]{64}", custom["image"]):
+        raise ValueError("an immutable image digest is required")
+    if type(custom["sequence"]) is not int or not 1 <= custom["sequence"] < 2**63:
+        raise ValueError("a positive release sequence is required")
+    if type(custom["expires"]) is not int or custom["expires"] != expires:
+        raise ValueError("release expiry differs from signed metadata")
+
+
 def check_artifacts(role, obj):
     if role == "targets":
         if obj.targets or not obj.delegations:
             raise ValueError("top-level targets must delegate all artifacts")
         if set(obj.delegations.roles or {}) != set(SCOPES):
             raise ValueError("missing release or checkpoint delegation")
-    else:
-        allowed = RELEASE if role.split("-")[0] == "releases" else CHECKPOINT
-        if set(obj.targets) - {allowed}:
-            raise ValueError("artifact outside delegated namespace")
+        return
+    check_delegated_artifact(role, obj)
+
+
+def check_delegated_artifact(role, obj):
+    allowed = RELEASE if role.split("-")[0] == "releases" else CHECKPOINT
+    if set(obj.targets) - {allowed}:
+        raise ValueError("artifact outside delegated namespace")
+    if info := obj.targets.get(allowed):
+        check_descriptor(info, 16 * LIMIT if allowed == RELEASE else LIMIT)
+        if allowed == RELEASE:
+            check_release(info.custom, int(obj.expires.timestamp()))
 
 
 def check_delegations(role, obj):
@@ -111,13 +135,9 @@ def check_delegations(role, obj):
 
 
 def check_meta(meta):
-    if (
-        not meta.length
-        or meta.length > LIMIT
-        or not meta.hashes
-        or "sha256" not in meta.hashes
-    ):
-        raise ValueError("metadata requires bounded length and SHA-256")
+    check_descriptor(meta, LIMIT)
+    if type(meta.version) is not int or not 1 <= meta.version < 2**63:
+        raise ValueError("invalid referenced version")
 
 
 def check_snapshot(obj):
@@ -219,24 +239,23 @@ def references(paths):
 
 
 def release_info(args):
-    if not re.fullmatch(r"[a-zA-Z0-9._:/-]+@sha256:[0-9a-f]{64}", args.image):
-        raise ValueError("an immutable image digest is required")
-    if not 1 <= args.sequence < 2**63:
-        raise ValueError("a positive release sequence is required")
+    custom = dict(image=args.image, sequence=args.sequence, expires=args.expires)
+    check_release(custom, args.expires)
     raw = read_file(args.manifest, 16 * LIMIT)
     if json.loads(raw, object_pairs_hook=unique)["consensus"] != {
         "engine": "malachite"
     }:
         raise ValueError("expected a Malachite release")
     info = TargetFile.from_data(RELEASE, raw, ["sha256"])
-    info.unrecognized_fields["custom"] = dict(
-        image=args.image, sequence=args.sequence, expires=args.expires
-    )
+    info.unrecognized_fields["custom"] = custom
     return info
 
 
 def build(args):
     policy = json.loads(read_file(args.policy), object_pairs_hook=unique)
+    # A client sees only the delegation branch it follows. Catch key reuse
+    # across sibling branches while the publisher has the whole policy.
+    keyset(policy, (name for name in policy if name in TOP or delegated(name)))
     role = args.role
     fields = dict(
         version=args.version,
@@ -280,10 +299,13 @@ def draft(path):
     return doc
 
 
-def publish(args):
-    doc = draft(args.metadata)
-    role = doc.signed.unrecognized_fields["xian_role"]
-    for path in sorted(args.signatures.glob("*.sig")):
+def collect_signatures(directory, doc):
+    paths = []
+    for path in directory.glob("*.sig"):
+        paths.append(path)
+        if len(paths) > LIMIT // (SIGNATURE_BYTES * 2):
+            raise ValueError("too many signatures")
+    for path in sorted(paths):
         if not re.fullmatch("[a-f0-9]{64}", path.stem):
             raise ValueError("invalid signature key ID")
         raw = read_file(path, SIGNATURE_BYTES)
@@ -292,6 +314,12 @@ def publish(args):
         doc.signatures[path.stem] = Signature(path.stem, raw.hex())
     if not doc.signatures:
         raise ValueError("missing signatures")
+
+
+def publish(args):
+    doc = draft(args.metadata)
+    role = doc.signed.unrecognized_fields["xian_role"]
+    collect_signatures(args.signatures, doc)
     name = (
         "timestamp.json" if role == "timestamp" else f"{doc.signed.version}.{role}.json"
     )

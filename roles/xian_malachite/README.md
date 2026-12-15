@@ -83,6 +83,12 @@ with a local metadata source. Xian adds the `xian-slh-dsa` key type,
 `slh-dsa-sha2-192s` scheme and signed `xian_role` field. Stock clients need
 this adapter to understand the keys. Each key ID is SHA-256 of the canonical
 TUF public key object. Signatures cover the canonical JSON signed object.
+The adapter uses pure SLH-DSA with an empty context. A signer reads one
+unencrypted PKCS#8 PEM from a private regular file, rejects symlinks, and
+verifies the resulting signature against the same key and bytes before
+writing it to the outbox. The publisher assembles detached signatures.
+Only the trusted controller verifies the chain of role authorizations and
+thresholds for deployment.
 Each metadata file is limited to 1 MiB. The release manifest limit is 16 MiB.
 
 ### Establish trust
@@ -92,7 +98,8 @@ Each metadata file is limited to 1 MiB. The release manifest limit is 16 MiB.
    on each signing system. Protect each unencrypted 0600 PEM on encrypted
    storage. Only the printed 96-digit public value leaves the signing system.
 2. Collect verified public values in `policy.json`. Use a JSON object with
-   one array per role below. The policy is a publisher input. Controllers
+   one array per role below, including all nested roles. Preparation checks
+   key separation across every role supplied in that file. Controllers
    rely on the pinned initial root and its authenticated successors.
 3. Review the initial root and verify its signatures and exact SHA-256 on
    independent machines. Give the controller a trusted copy outside the
@@ -133,6 +140,9 @@ python3 "$tool" prepare --role root --policy "$POLICY" --version 1 \
 ```
 
 For each draft, independently review its signed contents before signing it.
+For a release, check the exact SHA-256 digest and byte length of the reviewed
+manifest, the immutable image reference, positive sequence and expiry. The
+release expiry must match the signing role’s metadata expiry.
 Each authorized custodian signs the identical draft offline and returns only
 the detached `<keyid>.sig`. Collect those files into `$SIGNATURES` for that
 draft. Assemble each envelope in a private local repository.

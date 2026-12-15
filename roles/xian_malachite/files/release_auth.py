@@ -7,6 +7,7 @@ import sys
 import time
 from pathlib import Path
 
+from securesystemslib.exceptions import UnverifiedSignatureError
 from release_keys import keygen, sign
 from release_metadata import prepare, draft, publish
 from release_trust import verify
@@ -68,11 +69,12 @@ def main():
 if __name__ == "__main__":
     try:
         main()
-    except subprocess.CalledProcessError:
+    except subprocess.SubprocessError:
         sys.exit(
             "OpenSSL operation failed. Check the key and SLH-DSA support (OpenSSL 3.5+)."
         )
     except (
+        UnverifiedSignatureError,
         RepositoryError,
         DownloadError,
         sqlite3.Error,
