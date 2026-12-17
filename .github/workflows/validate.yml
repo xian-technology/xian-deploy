@@ -21,7 +21,7 @@ jobs:
         uses: actions/checkout@v7
         with:
           repository: xian-technology/xian-stack
-          ref: 44e329927fb8f96d85b225f99d349cc76e82aba2
+          ref: 98e376c6c336ccae92efb521c41baaa781866cd5
           path: xian-stack
 
       - name: Check out the shared node profile fixtures
@@ -35,7 +35,7 @@ jobs:
         uses: actions/checkout@v7
         with:
           repository: xian-technology/xian-cli
-          ref: 6d26bd1e1c33a84354be298fbea01f4ffedf3a98
+          ref: 1e132d918a681d32f5cffe9ed8f6e7e6deaad9f4
           path: xian-cli
 
       - name: Setup Python
