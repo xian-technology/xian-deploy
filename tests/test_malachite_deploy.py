@@ -258,6 +258,20 @@ class MalachiteDeployTest(PlaybookTestCase):
             f"print({report!r})\n",
         )
 
+    def test_payment_verification_defaults_to_parallel_and_can_run_serially(self):
+        source = REPO_ROOT / "roles/xian_malachite/templates/docker-compose.yml.j2"
+        rendered = self.workdir / "docker-compose.yml"
+        for options, processes in (({}, "2"), ({"xian_malachite_parallel_verification": False}, "1")):
+            with self.subTest(options=options):
+                result = run_play(
+                    self.workdir,
+                    variables={**self.variables, **options},
+                    tasks=[{"ansible.builtin.template": {"src": str(source), "dest": str(rendered)}}],
+                )
+                self.assertPlaySucceeded(result)
+                node = load_yaml(rendered)["services"]["node"]
+                self.assertEqual(node["environment"]["XIAN_MATRICT_VERIFY_PROCESSES"], processes)
+
     def test_dashboard_is_an_opt_in_loopback_service_using_the_verified_node_image(self):
         source = REPO_ROOT / "roles/xian_malachite/templates/docker-compose.yml.j2"
         rendered = self.workdir / "docker-compose.yml"

@@ -47,6 +47,7 @@ Set these variables in the private inventory for each host.
 | `xian_malachite_peer_id` | Public networking identity from preparation |
 | `xian_malachite_validator_address` | Approved public consensus address on validator hosts. Omit on replicas. |
 | `xian_malachite_manage_chrony` | Optional. Set to `true` to install and start Chrony on a Debian or Ubuntu validator during deploy. |
+| `xian_malachite_parallel_verification` | Defaults to `true`. Set to `false` and redeploy to verify private payments serially on a CPU-constrained host. |
 | `xian_malachite_dashboard` | Optional. Set to `true` to serve the dashboard and block explorer at `http://127.0.0.1:8080`. |
 
 ```bash
