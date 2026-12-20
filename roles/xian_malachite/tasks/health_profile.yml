@@ -34,8 +34,11 @@
     xian_malachite_index.status | default(0) == 200 and
     xian_malachite_index.json.result.response.code | default(-1) == 0 and
     xian_malachite_bds.db_status == 'ok' and xian_malachite_bds.index_ready is true and
-    xian_malachite_bds.worker_running is true and xian_malachite_bds.index_height_delta == 0 and
-    xian_malachite_bds.indexed.indexed_height | int > 0
+    xian_malachite_bds.worker_running is true and xian_malachite_bds.alerts == [] and
+    xian_malachite_bds.index_height_delta is integer and xian_malachite_bds.index_height_delta == 0 and
+    xian_malachite_bds.current_block_height is integer and
+    xian_malachite_bds.indexed.indexed_height is integer and
+    xian_malachite_bds.indexed.indexed_height == xian_malachite_bds.current_block_height > 0
   retries: 60
   delay: 2
   vars:

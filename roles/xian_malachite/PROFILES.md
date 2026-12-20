@@ -101,7 +101,9 @@ inventory. Deploy the first validators together to establish quorum. After
 deployment inspect `/status`, `/ready` and both metrics endpoints. On
 indexers, check `/bds_status` through ABCI and `/readyz` on the optional
 proxy. The role waits for an active worker, healthy database, verified index
-and exact height agreement. If initial catch-up exceeds the retry budget,
+with no alerts and exact height agreement. Check the BDS alerts for storage
+warnings and follower errors even when the height lag is zero.
+If initial catch-up exceeds the retry budget,
 keep the existing services running, diagnose lag and run `health.yml` again
 after convergence.
 

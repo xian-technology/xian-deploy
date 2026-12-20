@@ -495,16 +495,26 @@ class MalachiteDeployTest(PlaybookTestCase):
                         key: {"status": 200, "json": {"error": {"code": -1}}}
                     }))
                 elif key == "xian_malachite_index":
-                    for delta in [0, -1, 3]:
-                        bds = dict(db_status="ok", worker_running=True, index_ready=True,
-                                   indexed={"indexed_height": 8}, index_height_delta=delta)
-                        value = base64.b64encode(json.dumps(bds).encode()).decode()
-                        condition = task["until"] if not delta else "not (" + task["until"] + ")"
+                    healthy = dict(
+                        db_status="ok", worker_running=True, index_ready=True, alerts=[],
+                        indexed={"indexed_height": 8}, current_block_height=8,
+                        index_height_delta=0,
+                    )
+                    for changes in [
+                        {},
+                        {"index_height_delta": -1},
+                        {"index_height_delta": 3},
+                        {"alerts": [{"level": "error", "code": "indexing_failed"}]},
+                        {"indexed": {"indexed_height": 7}},
+                        {"index_height_delta": False},
+                    ]:
+                        value = base64.b64encode(json.dumps(healthy | changes).encode()).decode()
+                        condition = task["until"] if not changes else "not (" + task["until"] + ")"
                         guards.append((condition, {
                             **task["vars"], key: {"status": 200, "json": {
                                 "result": {"response": {"code": 0, "value": value}}}}
                         }))
-        self.assertEqual(len(guards), 4)
+        self.assertEqual(len(guards), 7)
         self.assertPlaySucceeded(run_play(self.workdir, variables={}, tasks=[
             {"vars": values, "ansible.builtin.assert": {"that": [expression]}}
             for expression, values in guards
