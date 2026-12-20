@@ -12,8 +12,8 @@
 - Before push, review `xian-docs-web` operator docs impact and run the local validation path from this repo.
 
 ## Project Layout
-- `playbooks/`: operator entrypoints such as bootstrap, deploy, upgrade, restore, and smoke
-- `roles/`: implementation of host bootstrap, home upload, and runtime rendering
+- `playbooks/`: operator entrypoints such as bootstrap, deploy, upgrade, restart, and smoke
+- `roles/`: implementation of host bootstrap, prepared-home verification, and runtime rendering
 - `inventories/`: example inventory structure and shared variables
 - `docs/`: internal architecture and backlog notes
 

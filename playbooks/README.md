@@ -14,5 +14,4 @@ trusted release and network pins for each host.
 - `stop.yml` stops the selected services and keeps the prepared homes.
 
 `malachite.yml` implements these lifecycle operations. For certified snapshots,
-replay, and pruning, use the commands in the runtime guide. The playbooks
-under `archive/cometbft/` operate previously released CometBFT deployments.
+replay, and pruning, use the commands in the runtime guide.

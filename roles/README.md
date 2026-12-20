@@ -1,27 +1,12 @@
 # Roles
 
-## Purpose
-- This folder contains the implementation details behind the deployment playbooks.
+`playbooks/bootstrap.yml` runs two roles in order.
 
-## Contents
-- `host_hardening/`: host sysctl baseline and opt-in SSH/firewall hardening
-- `docker_host/`: Docker bootstrap
-- `xian_profile/`: node profile loading and runtime fact derivation
-- `xian_node_home/`: prepared home upload and extraction
-- `xian_runtime/`: runtime rendering, remote configuration, and Compose operations
+- `host_hardening/` sets the sysctl baseline and supports opt-in SSH and
+  firewall hardening.
+- `docker_host/` installs Docker and Compose and starts the Docker service.
 
-```mermaid
-flowchart LR
-  Playbooks["Playbooks"] --> Hardening["host_hardening"]
-  Playbooks --> DockerHost["docker_host"]
-  Playbooks --> Profile["xian_profile"]
-  Playbooks --> NodeHome["xian_node_home"]
-  Playbooks --> Runtime["xian_runtime"]
-  Hardening --> Host["Prepared Linux host"]
-  DockerHost --> Host["Prepared Linux host"]
-  Profile --> Runtime
-  NodeHome --> Home["Installed node home"]
-  Runtime --> Compose["Rendered Compose runtime"]
-  Home --> Compose
-  Host --> Compose
-```
+The [Malachite role](xian_malachite/README.md) manages the node lifecycle.
+It checks the release, verifies the prepared home and validator clock,
+renders Compose, and checks runtime readiness. Install the prepared home
+privately before deployment.

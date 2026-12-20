@@ -1,7 +1,0 @@
----
-- name: Upload prepared Xian node home
-  hosts: xian_nodes
-  become: true
-  roles:
-    - xian_profile
-    - xian_node_home

@@ -1,8 +1,0 @@
----
-all:
-  children:
-    xian_nodes:
-      hosts:
-        service-1.example.org:
-          ansible_user: deploy
-          xian_node_profile: /path/to/mainnet/nodes/validator-1.json

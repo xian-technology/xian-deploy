@@ -9,6 +9,3 @@ omit `xian_malachite_validator_address`. Run the deployment playbooks with
 The checked-in example has an invalid hostname and empty trust pins. It lets
 Ansible validate inventory structure without targeting hosts or choosing a
 release. Keep real inventory and secrets out of the public repository.
-
-`example/` contains the historical profile-based inventory fixtures used by
-the archived CometBFT playbooks.

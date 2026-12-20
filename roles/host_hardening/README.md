@@ -11,9 +11,7 @@ Default behavior is intentionally conservative:
 - unattended upgrades and fail2ban are disabled until explicitly enabled
 
 Enable the access-affecting controls only after confirming the host's SSH port,
-operator key access, and required public service ports.
-
-UFW does not filter Docker-published container ports: Docker inserts its own
-iptables rules ahead of UFW. Keep RPC, metrics, and monitoring bound to
-loopback unless they are intentionally public; the firewall alone does not
-close a port published on `0.0.0.0`.
+operator key access, and private peer network. The node uses host networking.
+Follow the [host bootstrap guide](../../docs/OPERATIONS.md#host-bootstrap-hardening)
+to configure the firewall for consensus and relay traffic. Keep RPC and the
+dashboard on loopback and optional metrics on the private interface.

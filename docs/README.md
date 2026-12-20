@@ -7,5 +7,5 @@ Start with:
 - `ARCHITECTURE.md`
 - `BACKLOG.md`
 - `OPERATIONS.md`
-- `EXAMPLES.md`
+- [Example inventory](../inventories/malachite/hosts.yml)
 - `SECRETS.md`

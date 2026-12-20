@@ -12,6 +12,5 @@ use the declared private interface. Rolling restarts and upgrades advance
 one host at a time after the application and consensus stores agree.
 
 The host bootstrap roles (`host_hardening` and `docker_host`) prepare Docker
-hosts for either generation. The [archived CometBFT playbooks](../playbooks/archive/cometbft/)
-and their profile, node-home, and runtime roles serve previously released
-deployments. The [archive operations](OPERATIONS.md) describe their workflow.
+hosts separately. Operators install prepared homes privately and configure
+[host access](OPERATIONS.md#host-bootstrap-hardening) before deployment.

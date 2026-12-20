@@ -39,7 +39,7 @@ xian_host_hardening_firewall_default_incoming_policy: deny
 xian_host_hardening_firewall_default_outgoing_policy: allow
 xian_host_hardening_firewall_allowed_tcp_ports:
   - 22
-  - "{{ xian_p2p_port | default(26656) }}"
+  - 26656
 
 xian_host_hardening_unattended_upgrades_config:
   APT::Periodic::Update-Package-Lists: "1"

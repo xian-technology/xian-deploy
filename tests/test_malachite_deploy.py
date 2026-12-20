@@ -30,7 +30,6 @@ class MalachiteDeployTest(PlaybookTestCase):
         self.assertEqual(host["ansible_host"], "validator.example.invalid")
         self.assertEqual(host["xian_malachite_image"], "")
         self.assertEqual(host["xian_malachite_genesis_sha256"], "")
-        self.assertNotIn("xian_node_profile", host)
 
     def test_operator_playbooks_select_native_lifecycle(self):
         for playbook, action in {

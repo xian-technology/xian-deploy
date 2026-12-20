@@ -43,20 +43,19 @@ before proceeding to the next host.
 - `playbooks/` contains the host bootstrap and native node lifecycle entrypoints.
 - `roles/xian_malachite/` verifies prepared homes and trusted images, checks
   validator clocks, and renders and manages the native Compose runtime.
-- `playbooks/archive/cometbft/` contains the legacy playbooks for previously
-  released CometBFT nodes and their recovery procedures.
-- `docs/` describes the deployment architecture and historical inventory forms.
+- [Example inventory](inventories/README.md) shows the required host bindings.
+- [Operations](docs/OPERATIONS.md) covers host hardening and maintenance.
 
 ## Validation
 
-Keep `xian-meta` and `xian-stack` as sibling checkouts for the shared profile
-fixtures and historical validation assets.
+Run these checks from the deployment repository.
 
 ```bash
+make lint
 make validate
 ```
 
-The command validates playbook syntax and deployment behavior using fixture
+`make validate` checks playbook syntax and deployment behavior using fixture
 homes. Validate real host configuration and networking against the target
 inventory before bringing up validators.
 
@@ -65,4 +64,4 @@ inventory before bringing up validators.
 - [Malachite runtime guide](roles/xian_malachite/README.md)
 - [Operator playbooks](playbooks/README.md)
 - [Repository guidelines](AGENTS.md)
-- [Archive operations](docs/OPERATIONS.md)
+- [Secrets](docs/SECRETS.md)
