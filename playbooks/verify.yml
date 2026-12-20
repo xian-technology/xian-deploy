@@ -1,0 +1,13 @@
+---
+- name: Verify the signed Malachite release and prepared identities before initialization
+  hosts: xian_nodes
+  become: true
+  gather_facts: false
+  any_errors_fatal: true
+  vars:
+    xian_malachite_action: verify
+  tasks:
+    - name: Fetch and verify the approved release without starting services
+      ansible.builtin.import_role:
+        name: xian_malachite
+        tasks_from: verify_release.yml

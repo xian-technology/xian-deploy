@@ -6,7 +6,9 @@
   block:
     - name: Read prepared voter home and verify its pinned transport policy
       ansible.builtin.script:
-        cmd: "{{ playbook_dir }}/../roles/xian_malachite/files/read_prepared_home.py {{ trusted.xian_malachite_home | quote }}"
+        cmd: >-
+          {{ playbook_dir }}/../roles/xian_malachite/files/read_prepared_home.py
+          {{ trusted.xian_malachite_home | quote }} {{ trusted.xian_malachite_runtime | default('integrated') | quote }}
         executable: /usr/bin/python3
       register: witness_home
       changed_when: false

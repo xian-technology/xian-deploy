@@ -35,6 +35,9 @@
       - >-
         (xian_malachite_container.Config.Labels | default({}, true)).get('io.xian.profile', '')
         == xian_malachite_profile | default('')
+      - >-
+        (xian_malachite_container.Config.Labels | default({}, true)).get('io.xian.runtime', 'integrated')
+        == xian_malachite_runtime
       - xian_malachite_runtime_mounts | length == 1
   when: xian_malachite_installed_container.stdout | length > 0
   vars:

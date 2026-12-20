@@ -54,6 +54,13 @@ class MalachiteDeployTest(PlaybookTestCase):
         cls.addClassCleanup(work.cleanup)
         args = Ceremony(work.name).arguments()
         cls.approval = dict(zip(args[::2], args[1::2]))
+        native = tempfile.TemporaryDirectory()
+        cls.addClassCleanup(native.cleanup)
+        args = Ceremony(native.name, manifest=json.dumps({
+            "runtime": "native", "schema_version": 1, "images": {"validator": "xian-validator"},
+            "consensus": {"engine": "malachite"},
+        }).encode()).arguments()
+        cls.native_approval = dict(zip(args[::2], args[1::2]))
 
     def setUp(self):
         super().setUp()
@@ -82,35 +89,9 @@ class MalachiteDeployTest(PlaybookTestCase):
             "assert sys.argv[1:] == ['verify', '--certificate-identity', 'release-workflow', "
             f"'--certificate-oidc-issuer', 'test-issuer', {self.image!r}]\n",
         )
-        self.write_stub(
-            "docker",
-            "import csv, json, sys\n"
-            "args = sys.argv[1:]\n"
-            f"if args == ['pull', {self.image!r}]:\n"
-            "    print('pulled')\n"
-            f"elif args == ['image', 'inspect', {self.image!r}]:\n"
-            "    print(json.dumps([{'Config': {'Labels': {"
-            "'org.xian.consensus.engine': 'malachite', "
-            f"'io.xian.release.manifest-sha': {self.recipe!r}"
-            "}}}]))\n"
-            "elif args[:4] == ['run', '--rm', '--network', 'none']:\n"
-            "    assert args[-3:] == ['--config', '/var/lib/xian/malachite/node.json', 'check-config']\n"
-            "    mount, = csv.reader([args[args.index('--mount') + 1]])\n"
-            f"    assert mount == ['type=bind', {'source=' + str(self.home)!r}, "
-            "'target=/var/lib/xian/malachite', 'readonly']\n"
-            f"    config = json.load(open({str(self.home / 'node.json')!r}))\n"
-            "    address = 'validator' if config.get('validator_key') else None\n"
-            "    print(json.dumps({'chain_id': 'rehearsal', 'peer_id': 'peer', 'peer_tls_pin': 'f'*64, 'validator_address': address}))\n"
-            "elif args == ['compose', '--file', 'docker-compose.yml', 'ps', '--all', '--quiet', 'node']:\n"
-            "    print('node-cid')\n"
-            "elif args == ['inspect', 'node-cid']:\n"
-            "    print(json.dumps([{'Config': {'Image': 'old-image'}, 'Mounts': [{"
-            "'Type': 'bind', 'Source': '/different/home', 'Destination': '/var/lib/xian/malachite', 'RW': True}]}]))\n"
-            "elif args == ['compose', '--file', 'docker-compose.yml', 'stop']:\n"
-            "    print('stopped without removing the container')\n"
-            "else:\n"
-            "    raise SystemExit(2)\n",
-        )
+        self.write_image_stub({"Labels": {
+            "org.xian.consensus.engine": "malachite", "io.xian.release.manifest-sha": self.recipe,
+        }})
         self.variables = {
             "xian_malachite_action": "deploy",
             "xian_malachite_chain_id": "rehearsal",
@@ -131,6 +112,34 @@ class MalachiteDeployTest(PlaybookTestCase):
             "xian_malachite_signer_identity": "release-workflow",
             "xian_malachite_signer_issuer": "test-issuer",
         }
+
+    def write_image_stub(self, image_config, image_os="linux"):
+        self.write_stub(
+            "docker",
+            "import csv, json, sys\n"
+            "args = sys.argv[1:]\n"
+            f"if args == ['pull', {self.image!r}]:\n"
+            "    print('pulled')\n"
+            f"elif args == ['image', 'inspect', {self.image!r}]:\n"
+            f"    print({json.dumps([{'Config': image_config, 'Os': image_os}])!r})\n"
+            "elif args[:4] == ['run', '--rm', '--network', 'none']:\n"
+            "    assert args[-3:] == ['--config', '/var/lib/xian/malachite/node.json', 'check-config']\n"
+            "    mount, = csv.reader([args[args.index('--mount') + 1]])\n"
+            f"    assert mount == ['type=bind', {'source=' + str(self.home)!r}, "
+            "'target=/var/lib/xian/malachite', 'readonly']\n"
+            f"    config = json.load(open({str(self.home / 'node.json')!r}))\n"
+            "    address = 'validator' if config.get('validator_key') else None\n"
+            "    print(json.dumps({'chain_id': 'rehearsal', 'peer_id': 'peer', 'peer_tls_pin': 'f'*64, 'validator_address': address}))\n"
+            "elif args == ['compose', '--file', 'docker-compose.yml', 'ps', '--all', '--quiet', 'node']:\n"
+            "    print('node-cid')\n"
+            "elif args == ['inspect', 'node-cid']:\n"
+            "    print(json.dumps([{'Config': {'Image': 'old-image'}, 'Mounts': [{"
+            "'Type': 'bind', 'Source': '/different/home', 'Destination': '/var/lib/xian/malachite', 'RW': True}]}]))\n"
+            "elif args == ['compose', '--file', 'docker-compose.yml', 'stop']:\n"
+            "    print('stopped without removing the container')\n"
+            "else:\n"
+            "    raise SystemExit(2)\n",
+        )
 
     def write_stub(self, name, source):
         executable = self.binary_dir / name
@@ -164,6 +173,78 @@ class MalachiteDeployTest(PlaybookTestCase):
             check=False,
             capture_output=True,
             text=True,
+        )
+
+    def native_preflight(self, *, runtime="native", image_os="linux", config=None, **overrides):
+        manifest = self.native_approval
+        self.variables.update(
+            xian_malachite_runtime="native",
+            xian_malachite_profile="archive",
+            xian_malachite_profile_python=sys.executable,
+            xian_malachite_release_manifest=str(manifest["--manifest"]),
+            xian_malachite_release_root=str(manifest["--root"]),
+            xian_malachite_release_root_sha256=manifest["--root-sha256"],
+            xian_malachite_release_repository=str(manifest["--repository"]),
+            xian_malachite_release_expires=int(manifest["--expires"]),
+            xian_malachite_release_manifest_sha256=manifest["--manifest-sha256"],
+        )
+        self.write_image_stub({
+            "Entrypoint": ["/usr/local/bin/xian-validator"], "User": "10001:10001",
+            "Labels": {
+                "org.xian.consensus.engine": "malachite",
+                "io.xian.release.manifest-sha": manifest["--manifest-sha256"],
+                "io.xian.runtime": runtime,
+            },
+            **(config or {}),
+        }, image_os)
+        return self.preflight(**overrides)
+
+    def prepare_native(self):
+        node = self.home / "node.json"
+        config = json.loads(node.read_text())
+        config.update(genesis_path="genesis.json", metrics_addr="10.0.0.2:26660",
+                      abci_addr="/var/lib/xian/malachite/app/replay.sock")
+        node.write_text(json.dumps(config))
+        shutil.copyfile(self.home / "app/config/genesis.json", self.home / "genesis.json")
+        (self.home / "app/replay-seed").write_text(self.variables["xian_malachite_genesis_sha256"])
+        data = self.home / "app/xian/lmdb/data.mdb"
+        data.parent.mkdir(parents=True)
+        data.write_bytes(b"fixture")
+
+    def test_native_signed_preflight_before_and_after_initialization(self):
+        self.prepare_native()
+        self.assertPlaySucceeded(self.native_preflight())
+        shutil.rmtree(self.home / "app")
+        self.assertPlayFailed(self.native_preflight(), "Read the prepared node")
+        result = self.native_preflight(xian_malachite_action="verify")
+        self.assertPlaySucceeded(result)
+        self.assertNotIn("skipping: [localhost]", result.stdout.split("Fetch the signed")[1].split("TASK")[0])
+        self.assertFalse((self.home / "app").exists())
+
+    def test_native_rejects_runtime_or_image_mismatch(self):
+        self.prepare_native()
+        self.assertPlayFailed(self.native_preflight(runtime="integrated"), "io.xian.runtime")
+        for key, value in (("Entrypoint", ["run-node"]), ("Cmd", ["init"]), ("User", "root")):
+            with self.subTest(field=key):
+                self.assertPlayFailed(self.native_preflight(config={key: value}), key)
+        self.assertPlayFailed(self.native_preflight(image_os="other"), "Os")
+
+    def test_native_refuses_integrated_sidecars_and_layout(self):
+        self.assertPlayFailed(self.native_preflight(), "Read the prepared node")
+        self.prepare_native()
+        self.assertPlayFailed(self.native_preflight(xian_malachite_dashboard=True), "dashboard")
+        self.assertPlayFailed(self.native_preflight(xian_malachite_profile="indexer"), "indexer")
+
+    def test_cannot_upgrade_a_home_to_a_different_runtime(self):
+        self.assertPlayFailed(
+            self.installed_target(action="upgrade", xian_malachite_runtime="native"), "io.xian.runtime"
+        )
+
+        self.assertPlayFailed(
+            self.installed_target(action="upgrade", runtime_label="native"), "io.xian.runtime"
+        )
+        self.assertPlaySucceeded(
+            self.installed_target(runtime_label="native", xian_malachite_runtime="native")
         )
 
     def test_accepts_signed_release_bound_to_prepared_replica(self):
@@ -324,7 +405,8 @@ class MalachiteDeployTest(PlaybookTestCase):
         self.assertEqual(configured.replace("$$", "$"), str(home))
 
     def installed_target(self, *, action="restart", image=None, destination="/var/lib/xian/malachite",
-                         writable=True, overlay=False, profile=None, images=None, database_image=None, **options):
+                         writable=True, overlay=False, profile=None, images=None, database_image=None,
+                         runtime_label=None, **options):
         runtime = self.workdir / "runtime"
         runtime.mkdir(exist_ok=True)
         installed = [{
@@ -335,6 +417,8 @@ class MalachiteDeployTest(PlaybookTestCase):
         }]
         if profile:
             installed[0]["Config"]["Labels"] = {"io.xian.profile": profile}
+        if runtime_label:
+            installed[0]["Config"].setdefault("Labels", {})["io.xian.runtime"] = runtime_label
         if overlay:
             installed[0]["Mounts"].append({
                 "Type": "bind", "Source": str(self.workdir / "other-config"),

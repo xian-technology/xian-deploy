@@ -32,12 +32,12 @@ def digest(path):
 
 
 class Ceremony:
-    def __init__(self, path):
+    def __init__(self, path, *, manifest=None):
         self.home = Path(path)
         self.repo = self.home / "repo"
         self.repo.mkdir()
         self.manifest = self.home / "release-manifest.json"
-        self.manifest.write_bytes(b'{"consensus":{"engine":"malachite"}}\n')
+        self.manifest.write_bytes(manifest or b'{"consensus":{"engine":"malachite"}}\n')
         self.expiry = str(int(time.time()) + 86400)
         self.keys = {}
         self.policy = self.home / "policy.json"

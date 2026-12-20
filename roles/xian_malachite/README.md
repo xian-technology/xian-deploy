@@ -3,9 +3,10 @@
 The deployment playbooks manage prepared Malachite homes on Linux hosts
 with Docker Compose. Run them from a controller with Cosign
 installed. Prepare each home with `xian node malachite prepare` and install it
-privately before deployment. The prepared home and its keys must be readable
-by the container's root user. On standard Docker installations, install the
-home as root with mode 0700 and keep the key files at 0600.
+privately before deployment. The default integrated image runs as root.
+On standard Docker installations, install its home as root with mode 0700
+and keep the key files at 0600. The [Python-free validator](#python-free-validator)
+uses a separate layout and UID.
 Keep `node.json`, `app/config`, the genesis and application configuration
 files, `app/xian`, and the consensus store and WAL directly inside the
 prepared home. The deployment check rejects symlinks on these paths because
@@ -25,13 +26,14 @@ entire configuration, including the peer roster. Changing a roster requires
 reviewing and updating its digest and restarting affected nodes.
 
 For explicit validator, RPC, archive or indexed replica deployments, see
-[deployment profiles](PROFILES.md). Reviewed profiles add a second pin for
-the application configuration and require private metrics.
+[deployment profiles](PROFILES.md). Reviewed profiles require private
+metrics. Integrated profiles also pin the application configuration.
 
 Set these variables in the private inventory for each host.
 
 | Variable | Value |
 |---|---|
+| `xian_malachite_runtime` | `integrated` by default. Select `native` only with its matching prepared home and approved release. |
 | `xian_malachite_chain_id` | Chain ID from the agreed genesis |
 | `xian_malachite_genesis_sha256` | Trusted SHA-256 of the entire genesis file |
 | `xian_malachite_image` | Released image reference with its `@sha256:` digest |
@@ -72,6 +74,57 @@ and consensus WAL together. Keep the local validator journal in the mounted
 home, normally at `validator.key.signing.redb`. Deployment rejects a
 `signing_state` outside that volume, parent traversal, or symlinked journal
 paths. A journal in the container's writable layer would be lost on upgrade.
+
+## Python-free validator
+
+Use this opt-in path only for a fresh native home and a separately approved
+native release. Never switch an installed home between runtimes. Approval
+requires the same Cosign identity, TUF delegation, offline signatures, image
+digest, sequence and expiry checks as an integrated release. An unsigned
+local qualification image does not satisfy those checks.
+
+1. Prepare each home with `xian node malachite prepare --runtime native` and
+   the reviewed genesis, transport keys, peers and signing configuration.
+   Include `--metrics` for an explicit `validator`, `rpc` or `archive` profile.
+   Pin the emitted configuration digest and identities. Install the home
+   with UID and GID 10001, directory mode 0700 and private file mode 0600.
+   The CLI stages `genesis.json` beside `node.json` and leaves `app/` absent.
+   The application socket is `/var/lib/xian/malachite/app/replay.sock`.
+2. Set `xian_malachite_runtime: native` in inventory. Pin the approved
+   schema 1 native release manifest and digest-qualified image. The
+   controller checks the signed manifest's runtime and validator image
+   designation. The role also checks the image's `io.xian.runtime=native`
+   label, engine, manifest digest, user and entrypoint. Leave the dashboard,
+   BDS, GraphQL and application configuration pin unset. The native image
+   runs only the validator and its Rust application. Ansible still uses
+   Python on the controller and managed host.
+3. On the controller verify the prepared homes and acquire the approved
+   image before initialization. This updates the trusted release state
+   and checks the identities with the signed node binary, without starting
+   the network.
+
+   ```bash
+   ansible-playbook -i "$INVENTORY" playbooks/verify.yml
+   ```
+
+4. On each host set `IMAGE` to that exact approved image with digest and
+   `NODE_HOME` to its private home. Initialize once for a fresh chain or
+   certified history replay. For a [certified state snapshot](#certified-state-snapshot)
+   on a fresh non-signing replica, replace `init` with `init-snapshot` and
+   complete the restore before deploying.
+
+   ```bash
+   docker run --rm --pull never --network none --read-only --cap-drop ALL \
+     --security-opt no-new-privileges:true \
+     --mount "type=bind,source=$NODE_HOME,target=/var/lib/xian/malachite" \
+     "$IMAGE" init
+   ```
+
+5. Run `deploy.yml` from the controller. Deployment, restart and upgrade
+   verify the application genesis copy and `app/replay-seed` against the
+   prepared genesis and require a private `app/xian/lmdb/data.mdb`. Compose
+   runs with a read-only container root and a writable home. Preserve the
+   entire home across upgrades, including the WAL and signing journal.
 
 ## Offline release approval
 
@@ -272,7 +325,7 @@ reachability with `chronyc sources -v`.
 
 ### Dashboard
 
-Run `deploy` after changing the optional dashboard setting. The dashboard
+For the integrated runtime, run `deploy` after changing the optional dashboard setting. The dashboard
 uses the same verified image and queries the node over loopback. Indexed event
 and address histories require BDS on that node.
 
@@ -283,7 +336,9 @@ homes' Compose services are stopped. Use the same genesis on the source,
 witness, and destination. Create the local `ARCHIVE_DIR` on each host before
 running the commands. Exchange the export's `height`, `block_hash`, `app_hash`,
 and `sha256` values through a separate trusted channel. Restore into a prepared
-replica home before its first consensus startup.
+replica home before its first consensus startup. For the native image,
+make the archive directory accessible to UID 10001. Use `init-snapshot`
+before a full-store restore and `init` before checkpoint replay.
 
 #### Certified state snapshot
 

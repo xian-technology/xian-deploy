@@ -7,6 +7,10 @@ from pathlib import Path
 
 CONTAINER_HOME = Path("/var/lib/xian/malachite")
 GENESIS = Path("app/config/genesis.json")
+NATIVE_GENESIS = Path("genesis.json")
+SEED = Path("app/replay-seed")
+DATA = Path("app/xian/lmdb/data.mdb")
+NATIVE_PATHS = (NATIVE_GENESIS, SEED, DATA, Path("app/replay.sock"))
 CONFIG = Path("node.json")
 PERSISTENT_PATHS = (
     CONFIG,
@@ -45,19 +49,40 @@ def signing_state_is_persistent(home: Path, config: dict) -> bool:
     return direct_path(home, relative)
 
 
-def read_home(home: Path) -> dict:
-    # A host symlink can point to different bytes or an ephemeral store inside Docker.
-    for relative in PERSISTENT_PATHS:
-        if not direct_path(home, relative):
-            raise ValueError(f"prepared home path contains a symlink: {relative}")
-    digest = hashlib.sha256()
-    with (home / GENESIS).open("rb") as genesis:
+def genesis_digest(path: Path) -> str:
+    with path.open("rb") as genesis:
+        digest = hashlib.sha256()
         for block in iter(lambda: genesis.read(128 * 1024), b""):
             digest.update(block)
+    return digest.hexdigest()
+
+
+def native_genesis(home: Path, action: str) -> str:
+    digest = genesis_digest(home / NATIVE_GENESIS)
+    if action == "verify" and not (home / "app").exists():
+        # Verify the signed image before it may initialize a fresh home.
+        return digest
+    if (home / SEED).read_bytes() != digest.encode() or genesis_digest(home / GENESIS) != digest:
+        raise ValueError("native application genesis differs from the prepared home")
+    data = home / DATA
+    if not data.is_file() or data.stat().st_nlink != 1:
+        raise ValueError("expected an initialized private native application store")
+    return digest
+
+
+def read_home(home: Path, runtime="integrated", action="deploy") -> dict:
+    # A host symlink can point to different bytes or an ephemeral store inside Docker.
+    if runtime not in ("integrated", "native"):
+        raise ValueError("unknown application runtime")
+    extra = NATIVE_PATHS if runtime == "native" else ()
+    for relative in PERSISTENT_PATHS + extra:
+        if not direct_path(home, relative):
+            raise ValueError(f"prepared home path contains a symlink: {relative}")
+    digest = native_genesis(home, action) if runtime == "native" else genesis_digest(home / GENESIS)
     raw = (home / CONFIG).read_bytes()
     config = json.loads(raw)
     return {
-        "genesis_sha256": digest.hexdigest(),
+        "genesis_sha256": digest,
         "config": config,
         "config_sha256": hashlib.sha256(raw).hexdigest(),
         "signing_state_is_persistent": signing_state_is_persistent(home, config),
@@ -65,4 +90,4 @@ def read_home(home: Path) -> dict:
 
 
 if __name__ == "__main__":
-    print(json.dumps(read_home(Path(sys.argv[1]))))
+    print(json.dumps(read_home(Path(sys.argv[1]), *sys.argv[2:])))

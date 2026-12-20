@@ -22,6 +22,11 @@ ansible-playbook -i "$INVENTORY" playbooks/deploy.yml
 ansible-playbook -i "$INVENTORY" playbooks/health.yml
 ```
 
+The integrated runtime remains the default. The
+[Python-free validator](roles/xian_malachite/README.md#python-free-validator)
+is opt-in and needs its own approved release, freshly prepared home and
+initialization step before `deploy.yml`.
+
 Deploy the initial validator group together so it can reach quorum. Use
 `playbooks/upgrade.yml` and `playbooks/restart.yml` for later rolling operations.
 Each checks RPC and agreement between the application and consensus stores

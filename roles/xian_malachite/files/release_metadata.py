@@ -238,14 +238,25 @@ def references(paths):
     return result
 
 
+def check_runtime(manifest, runtime):
+    # Existing signed integrated releases predate the runtime field.
+    if manifest.get("runtime", "integrated") != runtime:
+        raise ValueError("the release runtime differs from inventory")
+    if runtime == "native":
+        version = manifest.get("schema_version")
+        if type(version) is not int or version != 1 or manifest.get("images") != {"validator": "xian-validator"}:
+            raise ValueError("expected a native validator release manifest")
+
+
 def release_info(args):
     custom = dict(image=args.image, sequence=args.sequence, expires=args.expires)
     check_release(custom, args.expires)
     raw = read_file(args.manifest, 16 * LIMIT)
-    if json.loads(raw, object_pairs_hook=unique)["consensus"] != {
-        "engine": "malachite"
-    }:
+    manifest = json.loads(raw, object_pairs_hook=unique)
+    if manifest["consensus"] != {"engine": "malachite"}:
         raise ValueError("expected a Malachite release")
+    if getattr(args, "runtime", None) is not None:
+        check_runtime(manifest, args.runtime)
     info = TargetFile.from_data(RELEASE, raw, ["sha256"])
     info.unrecognized_fields["custom"] = custom
     return info

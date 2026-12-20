@@ -2,6 +2,7 @@
 - name: Validate inventory trust and private peer address
   ansible.builtin.assert:
     that:
+      - xian_malachite_runtime in ['integrated', 'native']
       - xian_malachite_home | default('') is match('^/')
       - xian_malachite_image | default('') is match('^[a-zA-Z0-9._:/-]+@sha256:[0-9a-f]{64}$')
       - xian_malachite_genesis_sha256 | default('') is match('^[0-9a-f]{64}$')
@@ -19,9 +20,21 @@
       - xian_malachite_signer_issuer | default('') | length > 0
       - xian_malachite_private_ip | default('') is match('^' ~ xian_malachite_private_prefix)
 
+- name: Require services supported by the native validator image
+  ansible.builtin.assert:
+    that:
+      - xian_malachite_profile | default('') != 'indexer'
+      - not xian_malachite_dashboard | default(false) | bool
+      - xian_malachite_postgres_image is undefined
+      - xian_malachite_graphql_image is undefined
+      - xian_malachite_app_sha256 is undefined
+  when: xian_malachite_runtime == 'native'
+
 - name: Read the prepared node configuration and checksum its genesis
   ansible.builtin.script:
-    cmd: "read_prepared_home.py {{ xian_malachite_home | quote }}"
+    cmd: >-
+      read_prepared_home.py {{ xian_malachite_home | quote }}
+      {{ xian_malachite_runtime | quote }} {{ xian_malachite_action | quote }}
     executable: /usr/bin/python3
   register: xian_malachite_prepared_home
   changed_when: false
@@ -33,8 +46,10 @@
       - xian_malachite_home_metadata.config_sha256 == xian_malachite_config_sha256
       - xian_malachite_config.get('peer_tls', {}).get('key') == 'peer-tls.key'
       - xian_malachite_home_metadata.genesis_sha256 == xian_malachite_genesis_sha256
-      - xian_malachite_config.get('genesis_path') == 'app/config/genesis.json'
-      - xian_malachite_config.get('abci_addr') == '/run/xian/malachite.sock'
+      - xian_malachite_config.get('genesis_path') == ('genesis.json' if xian_malachite_native else 'app/config/genesis.json')
+      - >-
+        xian_malachite_config.get('abci_addr') ==
+        ('/var/lib/xian/malachite/app/replay.sock' if xian_malachite_native else '/run/xian/malachite.sock')
       - xian_malachite_config.get('data_dir') == 'consensus'
       - xian_malachite_config.get('network_key') == 'network.key'
       - xian_malachite_config.get('validator_key') in [none, 'validator.key']
@@ -46,6 +61,7 @@
       - xian_malachite_config.get('peers', []) | reject('match', '^/ip4/' ~ xian_malachite_private_prefix) | list | length == 0
       - xian_malachite_config.get('mempool_peers', []) | reject('match', '^' ~ xian_malachite_private_prefix) | list | length == 0
   vars:
+    xian_malachite_native: "{{ xian_malachite_runtime == 'native' }}"
     xian_malachite_home_metadata: "{{ xian_malachite_prepared_home.stdout | from_json }}"
     xian_malachite_config: "{{ xian_malachite_home_metadata.config }}"
 
@@ -76,6 +92,8 @@
       - verify
       - --image
       - "{{ xian_malachite_image }}"
+      - --runtime
+      - "{{ xian_malachite_runtime }}"
       - --manifest
       - "{{ xian_malachite_release_manifest }}"
       - --manifest-sha256
@@ -100,7 +118,7 @@
   ansible.builtin.command:
     argv: [docker, pull, "{{ xian_malachite_image }}"]
   changed_when: false
-  when: xian_malachite_deploying
+  when: xian_malachite_deploying or xian_malachite_action == 'verify'
 
 - name: Inspect release artifact metadata
   ansible.builtin.command:
@@ -113,8 +131,15 @@
     that:
       - xian_malachite_labels.get('org.xian.consensus.engine') == 'malachite'
       - xian_malachite_labels.get('io.xian.release.manifest-sha') == xian_malachite_release_manifest_sha256
+      - xian_malachite_labels.get('io.xian.runtime', 'integrated') == xian_malachite_runtime
+      - xian_malachite_runtime != 'native' or xian_malachite_image_details.Os == 'linux'
+      - xian_malachite_runtime != 'native' or xian_malachite_artifact.get('Cmd') in [none, []]
+      - xian_malachite_runtime != 'native' or xian_malachite_artifact.Entrypoint == ['/usr/local/bin/xian-validator']
+      - xian_malachite_runtime != 'native' or xian_malachite_artifact.User == '10001:10001'
   vars:
-    xian_malachite_labels: "{{ (xian_malachite_image_inspect.stdout | from_json | first).Config.Labels }}"
+    xian_malachite_image_details: "{{ xian_malachite_image_inspect.stdout | from_json | first }}"
+    xian_malachite_artifact: "{{ xian_malachite_image_details.Config }}"
+    xian_malachite_labels: "{{ xian_malachite_artifact.Labels }}"
 
 - name: Validate the prepared home with the pinned production binary
   ansible.builtin.command:

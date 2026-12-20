@@ -34,6 +34,7 @@ def parser():
         sub.add_argument("--metadata", type=Path, required=True)
         sub.add_argument("--signatures", type=Path, required=True)
     release = actions.add_parser("verify", allow_abbrev=False)
+    release.add_argument("--runtime", choices=("integrated", "native"))
     release.add_argument("--manifest-sha256", required=True)
     checkpoint = actions.add_parser("verify-checkpoint", allow_abbrev=False)
     checkpoint.add_argument("--checkpoint", type=Path, required=True)

@@ -4,7 +4,7 @@
     that:
       - xian_malachite_profile in ['validator', 'rpc', 'indexer', 'archive']
       - (xian_malachite_profile == 'validator') == (xian_malachite_validator_address | default(none) is not none)
-      - xian_malachite_app_sha256 | default('') is match('^[0-9a-f]{64}$')
+      - xian_malachite_runtime == 'native' or xian_malachite_app_sha256 | default('') is match('^[0-9a-f]{64}$')
       - xian_malachite_profile == 'indexer' or xian_malachite_postgres_image is undefined
       - xian_malachite_profile == 'indexer' or xian_malachite_graphql_image is undefined
 
@@ -20,7 +20,8 @@
     cmd: >-
       check_profile.py {{ xian_malachite_home | quote }}
       {{ xian_malachite_profile | quote }} {{ xian_malachite_private_ip | quote }}
-      {{ xian_malachite_app_sha256 | quote }}
+      {{ xian_malachite_app_sha256 | default('-') | quote }}
       {{ xian_malachite_runtime_dir | default('/opt/xian-malachite') | quote }}
+      {{ xian_malachite_runtime | quote }}
     executable: "{{ xian_malachite_profile_python | default('/usr/bin/python3') }}"
   changed_when: false

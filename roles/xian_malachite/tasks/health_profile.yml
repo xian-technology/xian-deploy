@@ -15,7 +15,7 @@
     use_proxy: false
     url: "http://{{ xian_malachite_private_ip }}:{{ item }}/metrics"
     timeout: 3
-  loop: [26660, 9108]
+  loop: "{{ [26660] if xian_malachite_runtime == 'native' else [26660, 9108] }}"
 
 - name: Require history from the initial height on archival replicas
   ansible.builtin.assert:

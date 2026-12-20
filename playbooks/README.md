@@ -5,6 +5,9 @@ Prepare and privately install a node home, then follow the
 trusted release and network pins for each host.
 
 - `bootstrap.yml` installs the host packages.
+- `verify.yml` checks the approved release and prepared identities before
+  application initialization. It pulls the verified image without starting
+  a service.
 - `deploy.yml` starts the initial validator group together.
 - `health.yml`, `status.yml`, and `smoke.yml` check the chain, peer identity,
   synchronization, and readiness of the application and consensus stores.

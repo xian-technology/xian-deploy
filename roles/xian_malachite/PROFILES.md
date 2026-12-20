@@ -14,7 +14,17 @@ the local RPC at `127.0.0.1:26657`.
 | `archive` | Replica | Full history only. Health requires the first retained height to be 1. Monitor capacity and verify historical reads independently. |
 | `indexer` | Replica | Native BDS follower, dedicated PostgreSQL 18 database and optional gated GraphQL. |
 
-## Prepare and pin
+## Runtime selection
+
+The integrated runtime supports all four profiles. With
+`xian_malachite_runtime: native`, choose `validator`, `rpc` or `archive` and
+follow the [native preparation steps](README.md#python-free-validator).
+The native profile requires private consensus metrics on 26660, omits the
+Python application metrics on 9108 and does not use `xian.toml` or
+`xian_malachite_app_sha256`. Keep monitoring, dashboards and indexing
+separate. Both runtimes check signer role, retention and RPC readiness.
+
+## Prepare and pin the integrated runtime
 
 1. Follow the [home preparation guide](README.md). Include `--metrics` with
    `xian node malachite prepare`. Use a separate private runtime directory

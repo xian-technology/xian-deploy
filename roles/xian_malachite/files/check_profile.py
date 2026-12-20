@@ -45,10 +45,14 @@ def check_indexer(app, indexer):
         raise ValueError("BDS connection overrides are not allowed")
 
 
-def check_profile(home, config, profile, private_ip, digest):
+def check_profile(home, config, profile, private_ip, digest, runtime="integrated"):
     check_signing(home, config, profile)
     if config.get("metrics_addr") != f"{private_ip}:26660":
         raise ValueError("prepare the node with --metrics on its private interface")
+    if runtime == "native":
+        if profile == "indexer" or (home / "app/config/xian.toml").exists():
+            raise ValueError("the native validator image does not run the integrated application")
+        return
     raw = (home / "app/config/xian.toml").read_bytes()
     if hashlib.sha256(raw).hexdigest() != digest:
         raise ValueError("xian.toml does not match xian_malachite_app_sha256")
@@ -66,6 +70,6 @@ if __name__ == "__main__":
         runtime = Path(sys.argv[5]).resolve()
         if runtime.is_relative_to(root.resolve()) or root.resolve().is_relative_to(runtime):
             raise ValueError("the node home and runtime must be separate directories")
-        check_profile(root, json.loads((root / "node.json").read_bytes()), *sys.argv[2:5])
+        check_profile(root, json.loads((root / "node.json").read_bytes()), *sys.argv[2:5], *sys.argv[6:])
     except (ValueError, OSError, TypeError, AttributeError) as error:
         raise SystemExit(f"Invalid deployment profile: {error}") from None
