@@ -1,0 +1,146 @@
+---
+- name: Apply one independently reviewed Malachite peer change
+  hosts: xian_nodes
+  any_errors_fatal: true
+  become: true
+  gather_facts: false
+  vars:
+    xian_malachite_action: restart
+    xian_malachite_runtime_dir: /opt/xian-malachite
+    peer_tool: "{{ lookup('ansible.builtin.file', playbook_dir ~ '/../scripts/peer_roster.py') }}"
+    peer_plan:
+      previous: "{{ xian_malachite_config_sha256 }}"
+      approved: "{{ xian_peer_next_sha256 }}"
+      peer_id: "{{ xian_malachite_peer_id }}"
+      pin: "{{ xian_malachite_peer_tls_pin }}"
+      roster: "{{ lookup('ansible.builtin.file', xian_peer_roster) | from_json }}"
+      chain_id: "{{ xian_malachite_chain_id }}"
+      genesis: "{{ xian_malachite_genesis_sha256 }}"
+      local_address: "{{ xian_malachite_validator_address | default(none) }}"
+  tasks:
+    - name: Require one target and independent validators
+      ansible.builtin.assert:
+        that:
+          - not ansible_check_mode
+          - ansible_play_hosts_all | length == 1
+          - xian_malachite_action == 'restart'
+          - xian_peer_next_sha256 is match('^[a-f0-9]{64}$')
+          - xian_peer_roster is match('^/')
+          - xian_peer_quorum_hosts is sequence and xian_peer_quorum_hosts is not string
+          - xian_peer_quorum_hosts | length > 0
+          - inventory_hostname not in xian_peer_quorum_hosts
+          - xian_peer_quorum_hosts | difference(groups['xian_nodes']) | length == 0
+
+    - name: Verify the current approved home and signed image
+      ansible.builtin.include_role:
+        name: xian_malachite
+        tasks_from: verify_release
+
+    - name: Verify installed container mount and image
+      ansible.builtin.include_role:
+        name: xian_malachite
+        tasks_from: installed_target
+
+    - name: Stage peer changes beside the live file without replacing it
+      ansible.builtin.command:
+        expand_argument_vars: false
+        argv: [/usr/bin/python3, -c, "{{ peer_tool }}", stage, --home, "{{ xian_malachite_home }}"]
+        stdin: "{{ peer_plan | to_json }}"
+      changed_when: true
+
+    - name: Verify candidate with the same signed native binary
+      ansible.builtin.command:
+        expand_argument_vars: false
+        argv:
+          - docker
+          - run
+          - --pull=never
+          - --rm
+          - --network
+          - none
+          - --cap-drop
+          - ALL
+          - --security-opt
+          - no-new-privileges:true
+          - --entrypoint
+          - xian-malachite
+          - --mount
+          - >-
+            type=bind,"source={{ xian_malachite_home | replace('"', '""') }}",target=/var/lib/xian/malachite,readonly
+          - "{{ xian_malachite_image }}"
+          - --config
+          - /var/lib/xian/malachite/node.peers.next.json
+          - check-config
+      register: peer_candidate
+      changed_when: false
+      no_log: true
+
+    - name: Require the original local identity
+      ansible.builtin.assert:
+        that:
+          - (peer_candidate.stdout | from_json) == (xian_malachite_identity.stdout | from_json)
+
+    - name: Collect current witness readiness and signing observations
+      ansible.builtin.include_tasks: tasks/peer-witness.yml
+      loop: "{{ xian_peer_quorum_hosts }}"
+      loop_control:
+        loop_var: voter
+
+    - name: Confirm target consensus and application agree
+      ansible.builtin.uri:
+        url: http://127.0.0.1:26657/ready
+        timeout: 2
+        use_proxy: false
+        follow_redirects: none
+      register: peer_target_ready
+
+    - name: Bind readiness to the target chain and peer
+      ansible.builtin.uri:
+        url: http://127.0.0.1:26657/status
+        timeout: 2
+        use_proxy: false
+        follow_redirects: none
+      register: peer_target_status
+
+    - name: Read current target voting power for the next height
+      ansible.builtin.uri:
+        url: http://127.0.0.1:26657/validators?per_page=100
+        timeout: 2
+        use_proxy: false
+        follow_redirects: none
+      register: peer_validators
+
+    - name: Require independent live voting quorum and atomically install reviewed config
+      ansible.builtin.command:
+        expand_argument_vars: false
+        argv: [/usr/bin/python3, -c, "{{ peer_tool }}", activate, --home, "{{ xian_malachite_home }}"]
+        stdin: "{{ peer_plan | combine(observations) | to_json }}"
+      vars:
+        observations:
+          target_status: "{{ peer_target_status.json.result }}"
+          target_ready: "{{ peer_target_ready.json.result.height }}"
+          validators: "{{ peer_validators.json.result }}"
+          witnesses: "{{ peer_witnesses }}"
+      changed_when: true
+
+    - name: Restart through normal release, mount, clock and recovery gates
+      ansible.builtin.include_role:
+        name: xian_malachite
+      vars:
+        xian_malachite_config_sha256: "{{ xian_peer_next_sha256 }}"
+
+    - name: Require new progress and resumed precommits on active validators
+      ansible.builtin.uri:
+        url: http://127.0.0.1:26657/status
+        timeout: 2
+        use_proxy: false
+        follow_redirects: none
+      register: peer_result
+      retries: 45
+      delay: 2
+      until: >-
+        peer_result.json.result.sync_info.latest_block_height | int > peer_target_ready.json.result.height | int and
+        peer_result.json.result.validator_info == peer_target_status.json.result.validator_info and
+        (peer_result.json.result.validator_info is none or
+         (peer_result.json.result.signing.expected and peer_result.json.result.signing.session_up and
+          peer_result.json.result.signing.last_precommit_height | int > peer_target_ready.json.result.height | int))

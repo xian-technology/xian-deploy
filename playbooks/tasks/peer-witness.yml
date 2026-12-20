@@ -1,0 +1,39 @@
+---
+- name: Validate independent witness at its private loopback RPC
+  delegate_to: "{{ voter }}"
+  vars:
+    trusted: "{{ hostvars[voter] }}"
+  block:
+    - name: Read prepared voter home and verify its pinned transport policy
+      ansible.builtin.script:
+        cmd: "{{ playbook_dir }}/../roles/xian_malachite/files/read_prepared_home.py {{ trusted.xian_malachite_home | quote }}"
+        executable: /usr/bin/python3
+      register: witness_home
+      changed_when: false
+      no_log: true
+
+    - name: Bind observation to approved prepared bytes
+      ansible.builtin.assert:
+        that:
+          - (witness_home.stdout | from_json).config_sha256 == trusted.xian_malachite_config_sha256
+          - (witness_home.stdout | from_json).genesis_sha256 == trusted.xian_malachite_genesis_sha256
+
+    - name: Read current voter readiness, signing, power and live peers
+      ansible.builtin.command:
+        expand_argument_vars: false
+        argv: [/usr/bin/python3, -c, "{{ peer_tool }}", observe]
+      register: witness_result
+      changed_when: false
+
+    - name: Keep public voter observations for the final quorum gate
+      ansible.builtin.set_fact:
+        peer_witnesses: "{{ peer_witnesses | default([]) + [observation | combine(witness_result.stdout | from_json)] }}"
+      vars:
+        observation:
+          peer:
+            peer_id: "{{ trusted.xian_malachite_peer_id }}"
+            ip: "{{ trusted.xian_malachite_private_ip }}"
+            pin: "{{ trusted.xian_malachite_peer_tls_pin }}"
+          genesis: "{{ trusted.xian_malachite_genesis_sha256 }}"
+          address: "{{ trusted.xian_malachite_validator_address }}"
+          trusted: "{{ (witness_home.stdout | from_json).config.peer_tls.peers }}"

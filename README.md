@@ -61,6 +61,8 @@ inventory before bringing up validators.
 
 ## Related Docs
 
+- [Native deployment profiles](roles/xian_malachite/PROFILES.md)
+- [Reviewed peer changes](docs/PEER_ROSTER.md)
 - [Malachite runtime guide](roles/xian_malachite/README.md)
 - [Operator playbooks](playbooks/README.md)
 - [Repository guidelines](AGENTS.md)
