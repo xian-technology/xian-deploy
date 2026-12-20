@@ -11,6 +11,8 @@ trusted release and network pins for each host.
 - `upgrade.yml` validates and applies a newly approved image one host at a time.
 - `restart.yml` restarts one host at a time after verifying the installed image
   and prepared-home mount.
+- `peer-roster.yml` stages and activates a [reviewed peer change](../docs/PEER_ROSTER.md)
+  on one target while checking the remaining voting power.
 - `stop.yml` stops the selected services and keeps the prepared homes.
 
 `malachite.yml` implements these lifecycle operations. For certified snapshots,
