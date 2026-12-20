@@ -4,6 +4,16 @@ services:
     network_mode: host
     restart: unless-stopped
     stop_grace_period: 45s
+{% if xian_malachite_profile is defined %}
+    labels:
+      io.xian.profile: {{ xian_malachite_profile | to_json }}
+{% endif %}
+{% if xian_malachite_profile | default('') == 'indexer' %}
+    depends_on:
+      postgres:
+        condition: service_healthy
+    secrets: [xian_bds]
+{% endif %}
     environment:
       XIAN_MATRICT_VERIFY_PROCESSES: "{{ 2 if xian_malachite_parallel_verification | default(true) | bool else 1 }}"
     security_opt:
@@ -39,4 +49,75 @@ services:
       options:
         max-size: "10m"
         max-file: "3"
+{% endif %}
+{% if xian_malachite_profile | default('') == 'indexer' %}
+  postgres:
+    image: {{ xian_malachite_postgres_image | to_json }}
+    restart: unless-stopped
+    stop_grace_period: 60s
+    ports: ["127.0.0.1:55432:5432"]
+    environment:
+      POSTGRES_DB: xian
+      POSTGRES_PASSWORD_FILE: /run/secrets/xian_admin
+      POSTGRES_HOST_AUTH_METHOD: scram-sha-256
+    secrets: [xian_admin, xian_bds, xian_reader]
+    volumes:
+      - indexer-data:/var/lib/postgresql
+      - type: bind
+        source: ./init-indexer.sql
+        target: /docker-entrypoint-initdb.d/10-xian.sql
+        read_only: true
+        bind:
+          create_host_path: false
+    healthcheck:
+      test:
+        - CMD-SHELL
+        - >-
+          PGPASSWORD="$$(cat /run/secrets/xian_bds)"
+          psql -h 127.0.0.1 -U xian -d xian -X -w -c 'SELECT 1' > /dev/null
+      interval: 5s
+      timeout: 3s
+      retries: 20
+    logging:
+      driver: local
+      options:
+        max-size: "50m"
+        max-file: "5"
+{% if xian_malachite_graphql_image is defined %}
+  graphql:
+    image: {{ xian_malachite_graphql_image | to_json }}
+    network_mode: host
+    restart: unless-stopped
+    depends_on: [node]
+    read_only: true
+    security_opt: ["no-new-privileges:true"]
+    cap_drop: [ALL]
+    secrets: [xian_reader]
+    environment:
+      POSTGRAPHILE_HOST: "127.0.0.1"
+      POSTGRAPHILE_RPC_URL: "http://127.0.0.1:26657"
+      POSTGRAPHILE_REQUIRE_READY: "1"
+      GRAPHILE_ENV: production
+      POSTGRAPHILE_GENESIS_SHA256: {{ xian_malachite_canonical_genesis.stdout | trim | to_json }}
+    entrypoint: ["/bin/sh", "-ec"]
+    command:
+      - |
+        password=$$(cat /run/secrets/xian_reader)
+        export POSTGRAPHILE_CONNECTION="postgres://xian_graphql:$$password@127.0.0.1:55432/xian"
+        exec /usr/src/app/start-postgraphile.sh
+    logging:
+      driver: local
+      options:
+        max-size: "10m"
+        max-file: "3"
+{% endif %}
+volumes:
+  indexer-data:
+secrets:
+  xian_admin:
+    file: ./credentials/xian_admin
+  xian_bds:
+    file: ./credentials/xian_bds
+  xian_reader:
+    file: ./credentials/xian_reader
 {% endif %}

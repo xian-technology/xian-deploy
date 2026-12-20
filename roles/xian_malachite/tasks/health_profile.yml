@@ -1,0 +1,57 @@
+---
+- name: Match the running signer to the deployed role
+  ansible.builtin.assert:
+    that:
+      - >-
+        (xian_malachite_profile == 'validator' and xian_malachite_signing.mode in ['local', 'remote']
+        and xian_malachite_signing.session_up is true)
+        or (xian_malachite_profile != 'validator' and xian_malachite_signing.mode == 'replica')
+  vars:
+    xian_malachite_signing: "{{ xian_malachite_status.json.result.signing }}"
+
+- name: Confirm the private application and consensus metrics endpoints respond
+  ansible.builtin.uri:
+    follow_redirects: none
+    use_proxy: false
+    url: "http://{{ xian_malachite_private_ip }}:{{ item }}/metrics"
+    timeout: 3
+  loop: [26660, 9108]
+
+- name: Require history from the initial height on archival replicas
+  ansible.builtin.assert:
+    that:
+      - xian_malachite_status.json.result.sync_info.earliest_block_height | int == 1
+  when: xian_malachite_profile == 'archive'
+
+- name: Require healthy BDS catch-up to the local block height
+  ansible.builtin.uri:
+    follow_redirects: none
+    use_proxy: false
+    url: http://127.0.0.1:26657/abci_query?path=%22/bds_status%22
+    timeout: 5
+  register: xian_malachite_index
+  until: >-
+    xian_malachite_index.status | default(0) == 200 and
+    xian_malachite_index.json.result.response.code | default(-1) == 0 and
+    xian_malachite_bds.db_status == 'ok' and xian_malachite_bds.index_ready is true and
+    xian_malachite_bds.worker_running is true and xian_malachite_bds.index_height_delta == 0 and
+    xian_malachite_bds.indexed.indexed_height | int > 0
+  retries: 60
+  delay: 2
+  vars:
+    xian_malachite_bds: "{{ xian_malachite_index.json.result.response.value | b64decode | from_json }}"
+  when: xian_malachite_profile == 'indexer'
+
+- name: Verify the optional gated reader matches the node and BDS
+  ansible.builtin.uri:
+    follow_redirects: none
+    use_proxy: false
+    url: http://127.0.0.1:5000/readyz
+    timeout: 3
+  register: xian_malachite_graphql
+  until: xian_malachite_graphql.json.ready | default(false) is true
+  retries: 30
+  delay: 2
+  when:
+    - xian_malachite_profile == 'indexer'
+    - xian_malachite_graphql_image is defined

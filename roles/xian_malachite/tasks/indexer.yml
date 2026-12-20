@@ -1,0 +1,24 @@
+---
+- name: Fetch approved indexer images by immutable digest
+  ansible.builtin.command:
+    argv: [docker, pull, "{{ item }}"]
+  changed_when: false
+  loop: "{{ xian_malachite_sidecars }}"
+  when: xian_malachite_deploying
+
+- name: Preserve the database credentials across restarts and upgrades
+  ansible.builtin.script:
+    cmd: >-
+      indexer_credentials.py {{ (xian_malachite_runtime_dir ~ '/credentials') | quote }}
+      {{ 'deploy' if xian_malachite_action == 'deploy' and not
+         xian_malachite_installed_compose.stat.exists | default(false) else 'verify' }}
+    executable: /usr/bin/python3
+  register: xian_malachite_credentials
+  changed_when: xian_malachite_credentials.stdout | trim == 'created'
+
+- name: Install the one-time Postgres role initialization
+  ansible.builtin.copy:
+    src: init-indexer.sql
+    dest: "{{ xian_malachite_runtime_dir }}/init-indexer.sql"
+    mode: "0444"
+  when: xian_malachite_deploying

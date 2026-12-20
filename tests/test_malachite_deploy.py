@@ -1,5 +1,6 @@
 """Verify the native deploy preflight with the actual Ansible evaluator."""
 
+import base64
 import hashlib
 import json
 import os
@@ -322,7 +323,8 @@ class MalachiteDeployTest(PlaybookTestCase):
         # Compose versions that emit reusable configuration escape literal dollars again.
         self.assertEqual(configured.replace("$$", "$"), str(home))
 
-    def installed_target(self, *, action="restart", image=None, destination="/var/lib/xian/malachite", writable=True, overlay=False):
+    def installed_target(self, *, action="restart", image=None, destination="/var/lib/xian/malachite",
+                         writable=True, overlay=False, profile=None, images=None, database_image=None, **options):
         runtime = self.workdir / "runtime"
         runtime.mkdir(exist_ok=True)
         installed = [{
@@ -331,6 +333,8 @@ class MalachiteDeployTest(PlaybookTestCase):
                 "Type": "bind", "Source": str(self.home), "Destination": destination, "RW": writable,
             }],
         }]
+        if profile:
+            installed[0]["Config"]["Labels"] = {"io.xian.profile": profile}
         if overlay:
             installed[0]["Mounts"].append({
                 "Type": "bind", "Source": str(self.workdir / "other-config"),
@@ -342,7 +346,11 @@ class MalachiteDeployTest(PlaybookTestCase):
             "args = sys.argv[1:]\n"
             "compose = ['compose', '--file', 'docker-compose.yml']\n"
             "if args == compose + ['config', '--images']:\n"
-            f"    print({self.image!r})\n"
+            f"    print({chr(10).join(images or [self.image])!r})\n"
+            "elif args == compose + ['ps', '--all', '--quiet', 'postgres']:\n"
+            "    print('postgres-cid')\n"
+            "elif args == ['inspect', 'postgres-cid']:\n"
+            f"    print({json.dumps([{'Config': {'Image': database_image or options.get('xian_malachite_postgres_image')}}])!r})\n"
             "elif args == compose + ['ps', '--all', '--quiet', 'node']:\n"
             "    print('node-cid')\n"
             "elif args == ['inspect', 'node-cid']:\n"
@@ -351,7 +359,7 @@ class MalachiteDeployTest(PlaybookTestCase):
             "    raise SystemExit(2)\n",
         )
         return self.preflight(
-            tasks_from="installed_target.yml", xian_malachite_action=action,
+            tasks_from="installed_target.yml", xian_malachite_action=action, **options,
             xian_malachite_runtime_dir=str(runtime),
         )
 
@@ -392,3 +400,147 @@ class MalachiteDeployTest(PlaybookTestCase):
         config["mempool_peers"] = ["198.51.100.1:26658"]
         destination.write_text(json.dumps(config))
         self.assertPlayFailed(self.preflight(), "mempool_peers")
+
+    def profile(self, name, **config):
+        node = self.home / "node.json"
+        prepared = json.loads(node.read_text())
+        for key in ("validator_key", "remote_signer", "retention"):
+            prepared.pop(key, None)
+        prepared.update(metrics_addr="10.0.0.2:26660", **config)
+        node.write_text(json.dumps(prepared))
+        app = self.home / "app/config/xian.toml"
+        settings = 'metrics_enabled=true\nmetrics_host="10.0.0.2"\n'
+        options = dict(xian_malachite_profile=name, xian_malachite_profile_python=sys.executable)
+        if name == "indexer":
+            options["xian_malachite_postgres_image"] = "postgres:18.7@sha256:" + "3" * 64
+            settings += (
+                'bds_enabled=true\n[bds]\nport=55432\n'
+                'password_file="/run/secrets/xian_bds"\nrpc_url="http://127.0.0.1:26657"\n'
+            )
+        app.write_text(settings)
+        options["xian_malachite_app_sha256"] = hashlib.sha256(app.read_bytes()).hexdigest()
+        return options
+
+    def test_profile_rejects_mismatched_signing_and_retention(self):
+        for profile, config in [
+            ("rpc", {"validator_key": "validator.key"}),
+            ("indexer", {"remote_signer": {"socket": "signer.sock"}}),
+            ("archive", {"retention": {"profile": "replica", "keep_blocks": 100, "archive_confirmed": True}}),
+            ("validator", {}),
+        ]:
+            with self.subTest(profile=profile):
+                options = self.profile(profile, **config)
+                if config.get("validator_key"):
+                    options["xian_malachite_validator_address"] = "validator"
+                self.assertPlayFailed(self.preflight(**options), "profile")
+
+    def test_profile_indexer_checks_app_pin_and_sidecar_images(self):
+        options = self.profile("indexer")
+        self.assertPlaySucceeded(self.preflight(**options))
+        self.assertPlayFailed(self.preflight(**options, xian_malachite_graphql_image="latest"), "graphql_image")
+        (self.home / "app/config/xian.toml").write_text("bds_enabled=false")
+        self.assertPlayFailed(self.preflight(**options), "profile")
+
+    def test_profile_rejects_database_secrets_on_validator(self):
+        options = self.profile("validator", validator_key="validator.key")
+        options["xian_malachite_validator_address"] = "validator"
+        self.assertPlaySucceeded(self.preflight(**options))
+        self.assertPlayFailed(self.preflight(**options, xian_malachite_postgres_image=self.image), "profile")
+
+    def test_profile_indexer_compose_isolates_credentials_and_listeners(self):
+        opts = self.profile("indexer")
+        source = REPO_ROOT / "roles/xian_malachite/templates/docker-compose.yml.j2"
+        rendered = self.workdir / "docker-compose.yml"
+        for graphql in (False, True):
+            if graphql:
+                opts["xian_malachite_canonical_genesis"] = {"stdout": "a" * 64}
+                opts["xian_malachite_graphql_image"] = "graphql@sha256:" + "4" * 64
+            self.assertPlaySucceeded(run_play(
+                self.workdir, variables={**self.variables, **opts},
+                tasks=[{"ansible.builtin.template": {"src": str(source), "dest": str(rendered)}}],
+            ))
+            services = load_yaml(rendered)["services"]
+            self.assertEqual(services["node"]["secrets"], ["xian_bds"])
+            db = services["postgres"]
+            self.assertEqual(db["ports"], ["127.0.0.1:55432:5432"])
+            self.assertEqual(db["image"], opts["xian_malachite_postgres_image"])
+            if not graphql:
+                self.assertNotIn("graphql", services)
+                continue
+            proxy = services["graphql"]
+            self.assertEqual(proxy["secrets"], ["xian_reader"])
+            self.assertEqual(proxy["environment"]["POSTGRAPHILE_HOST"], "127.0.0.1")
+            self.assertEqual(proxy["environment"]["POSTGRAPHILE_REQUIRE_READY"], "1")
+            self.assertEqual(proxy["environment"]["POSTGRAPHILE_GENESIS_SHA256"], "a" * 64)
+
+    def test_profile_restart_checks_sidecars_and_rejects_profile_switch(self):
+        opts = self.profile("indexer")
+        images = [opts["xian_malachite_postgres_image"], self.image]
+        self.assertPlaySucceeded(self.installed_target(profile="indexer", images=images, **opts))
+        self.assertPlayFailed(self.installed_target(profile="indexer", images=images,
+                                                    database_image="old", **opts), "sidecar")
+        self.assertPlayFailed(self.installed_target(profile="indexer", images=images[:1], **opts),
+                              "installed Compose")
+        self.assertPlayFailed(self.installed_target(action="upgrade", profile="indexer",
+                                                    xian_malachite_profile="validator"), "io.xian.profile")
+
+    def test_profile_health_conditions_reject_rpc_error_and_index_lag(self):
+        tasks = REPO_ROOT / "roles/xian_malachite/tasks"
+        guards = []
+        for name in ("main.yml", "health_profile.yml"):
+            for task in load_yaml(tasks / name):
+                key = task.get("register")
+                if key == "xian_malachite_ready":
+                    guards.append(("not (" + task["until"] + ")", {
+                        key: {"status": 200, "json": {"error": {"code": -1}}}
+                    }))
+                elif key == "xian_malachite_index":
+                    for delta in [0, -1, 3]:
+                        bds = dict(db_status="ok", worker_running=True, index_ready=True,
+                                   indexed={"indexed_height": 8}, index_height_delta=delta)
+                        value = base64.b64encode(json.dumps(bds).encode()).decode()
+                        condition = task["until"] if not delta else "not (" + task["until"] + ")"
+                        guards.append((condition, {
+                            **task["vars"], key: {"status": 200, "json": {
+                                "result": {"response": {"code": 0, "value": value}}}}
+                        }))
+        self.assertEqual(len(guards), 4)
+        self.assertPlaySucceeded(run_play(self.workdir, variables={}, tasks=[
+            {"vars": values, "ansible.builtin.assert": {"that": [expression]}}
+            for expression, values in guards
+        ]))
+
+    def test_profile_indexer_redeploy_refuses_replacing_a_lost_secret_bundle(self):
+        runtime = self.workdir / "runtime"
+        runtime.mkdir()
+        opts = self.profile("indexer")
+        self.write_stub("docker", f"import sys\nassert sys.argv[1:] == ['pull', {opts['xian_malachite_postgres_image']!r}]\n")
+        deploy = dict(tasks_from="indexer.yml", xian_malachite_runtime_dir=str(runtime), **opts)
+        self.assertPlaySucceeded(self.preflight(**deploy))
+        self.assertTrue((runtime / "init-indexer.sql").is_file())
+        credentials = runtime / "credentials"
+        self.assertTrue((credentials / "xian_bds").is_file())
+        credentials.rename(runtime / "original")
+        self.assertPlayFailed(self.preflight(
+            **deploy, xian_malachite_installed_compose={"stat": {"exists": True}}
+        ), "credentials")
+        self.assertFalse(credentials.exists())
+
+    def test_profile_graphql_uses_approved_application_for_canonical_digest(self):
+        opts = self.profile("indexer")
+        opts["xian_malachite_graphql_image"] = "proxy@sha256:" + "5" * 64
+        docker = self.binary_dir / "docker"
+        marker = self.workdir / "checked"
+        source = docker.read_text().replace(
+            "elif args[:4] == ['run', '--rm', '--network', 'none']:",
+            "elif args[:4] == ['run', '--rm', '--network', 'none'] and 'python' in args:\n"
+            f"    assert args[-3] == {self.image!r}\n"
+            "    assert args[-2] == '-c' and 'genesis_sha256(loads_wire_json' in args[-1]\n"
+            "    assert 'target=/genesis.json,readonly' in args[args.index('--mount') + 1]\n"
+            f"    open({str(marker)!r},'w').close()\n"
+            "    print('c'*64)\n"
+            "elif args[:4] == ['run', '--rm', '--network', 'none']:"
+        )
+        docker.write_text(source)
+        self.assertPlaySucceeded(self.preflight(**opts))
+        self.assertTrue(marker.exists())

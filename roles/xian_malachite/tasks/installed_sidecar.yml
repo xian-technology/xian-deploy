@@ -1,0 +1,18 @@
+---
+- name: Resolve installed sidecar container
+  ansible.builtin.command:
+    argv: "{{ xian_malachite_compose_command + ['ps', '--all', '--quiet', xian_sidecar_name] }}"
+    chdir: "{{ xian_malachite_runtime_dir }}"
+  register: xian_sidecar_container
+  changed_when: false
+  failed_when: xian_sidecar_container.rc != 0 or xian_sidecar_container.stdout_lines | length != 1
+
+- name: Verify the installed sidecar uses its approved image
+  ansible.builtin.command:
+    argv: [docker, inspect, "{{ xian_sidecar_container.stdout }}"]
+  register: xian_sidecar_details
+  failed_when: >-
+    xian_sidecar_details.rc != 0 or
+    (xian_sidecar_details.stdout | from_json | first).Config.Image != xian_sidecar_image
+  changed_when: false
+  no_log: true

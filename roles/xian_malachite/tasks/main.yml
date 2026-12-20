@@ -36,6 +36,12 @@
     mode: "0700"
   when: xian_malachite_deploying
 
+- name: Prepare the dedicated indexer
+  ansible.builtin.import_tasks: indexer.yml
+  when:
+    - xian_malachite_profile | default('') == 'indexer'
+    - xian_malachite_deploying or xian_malachite_action == 'restart'
+
 - name: Render the Malachite runtime
   ansible.builtin.template:
     src: docker-compose.yml.j2
@@ -58,6 +64,8 @@
 
 - name: Verify Malachite RPC is on the expected chain and caught up
   ansible.builtin.uri:
+    follow_redirects: none
+    use_proxy: false
     url: http://127.0.0.1:26657/status
     timeout: 2
   register: xian_malachite_status
@@ -79,16 +87,23 @@
 
 - name: Confirm the application and consensus stores agree
   ansible.builtin.uri:
+    follow_redirects: none
+    use_proxy: false
     url: http://127.0.0.1:26657/ready
     timeout: 2
   register: xian_malachite_ready
-  until: xian_malachite_ready.status | default(0) == 200
+  until: >-
+    xian_malachite_ready.status | default(0) == 200 and
+    xian_malachite_ready.json.error is not defined and
+    xian_malachite_ready.json.result.height | default(0) | int > 0
   retries: 15
   delay: 2
   when: xian_malachite_action != 'stop'
 
 - name: Confirm the optional dashboard is serving the expected node
   ansible.builtin.uri:
+    follow_redirects: none
+    use_proxy: false
     url: http://127.0.0.1:8080/api/status
     timeout: 2
   register: xian_malachite_dashboard_status
@@ -101,3 +116,9 @@
   when:
     - xian_malachite_action != 'stop'
     - xian_malachite_dashboard | default(false) | bool
+
+- name: Confirm the deployment profile is serving its expected services
+  ansible.builtin.import_tasks: health_profile.yml
+  when:
+    - xian_malachite_action != 'stop'
+    - xian_malachite_profile is defined

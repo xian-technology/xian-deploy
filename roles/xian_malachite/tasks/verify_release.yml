@@ -49,6 +49,10 @@
     xian_malachite_home_metadata: "{{ xian_malachite_prepared_home.stdout | from_json }}"
     xian_malachite_config: "{{ xian_malachite_home_metadata.config }}"
 
+- name: Verify the requested deployment profile
+  ansible.builtin.import_tasks: profile.yml
+  when: xian_malachite_profile is defined
+
 - name: Verify the release image signature on the controller
   ansible.builtin.command:
     argv:
@@ -147,3 +151,36 @@
       - xian_malachite_public_identity.validator_address == (xian_malachite_validator_address | default(none))
   vars:
     xian_malachite_public_identity: "{{ xian_malachite_identity.stdout | from_json }}"
+
+# The genesis file pin covers literal bytes. BDS hashes its canonical encoding.
+- name: Obtain the GraphQL pin from the approved application's genesis encoder
+  ansible.builtin.command:
+    expand_argument_vars: false
+    argv:
+      - docker
+      - run
+      - --rm
+      - --network
+      - none
+      - --cap-drop
+      - ALL
+      - --security-opt
+      - no-new-privileges:true
+      - --entrypoint
+      - python
+      - --mount
+      - >-
+        type=bind,"source={{ xian_malachite_home | replace('"', '""') }}/app/config/genesis.json",target=/genesis.json,readonly
+      - "{{ xian_malachite_image }}"
+      - -c
+      - >-
+        from pathlib import Path;
+        from xian.node_setup import genesis_sha256;
+        from xian_runtime_types.encoding import loads_wire_json;
+        print(genesis_sha256(loads_wire_json(Path('/genesis.json').read_bytes())))
+  register: xian_malachite_canonical_genesis
+  failed_when: >-
+    xian_malachite_canonical_genesis.rc != 0 or
+    xian_malachite_canonical_genesis.stdout | trim is not match('^[a-f0-9]{64}$')
+  changed_when: false
+  when: xian_malachite_profile | default('') == 'indexer' and xian_malachite_graphql_image is defined

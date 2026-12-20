@@ -24,6 +24,10 @@ Pass `--peer-tls-key` and `--peer-roster` to the CLI. Keep the approved
 entire configuration, including the peer roster. Changing a roster requires
 reviewing and updating its digest and restarting affected nodes.
 
+For explicit validator, RPC, archive or indexed replica deployments, see
+[deployment profiles](PROFILES.md). Reviewed profiles add a second pin for
+the application configuration and require private metrics.
+
 Set these variables in the private inventory for each host.
 
 | Variable | Value |

@@ -7,7 +7,7 @@
   changed_when: false
   failed_when: >-
     xian_malachite_installed_images.rc != 0 or
-    (xian_malachite_installed_images.stdout_lines | unique | list) != [xian_malachite_image]
+    (xian_malachite_installed_images.stdout_lines | unique | sort) != ([xian_malachite_image] + xian_malachite_sidecars) | sort
   when: xian_malachite_action == 'restart'
 
 - name: Resolve the installed Malachite container
@@ -32,6 +32,9 @@
     that:
       - xian_malachite_action != 'restart' or xian_malachite_container.Config.Image == xian_malachite_image
       - xian_malachite_home_mounts | length == 1
+      - >-
+        (xian_malachite_container.Config.Labels | default({}, true)).get('io.xian.profile', '')
+        == xian_malachite_profile | default('')
       - xian_malachite_runtime_mounts | length == 1
   when: xian_malachite_installed_container.stdout | length > 0
   vars:
@@ -47,3 +50,13 @@
          | selectattr('Destination', 'eq', '/var/lib/xian/malachite')
          | selectattr('RW', 'eq', true)
          | list }}
+
+- name: Confirm every installed indexer sidecar before restart
+  ansible.builtin.include_tasks: installed_sidecar.yml
+  loop: "{{ xian_malachite_sidecars }}"
+  loop_control:
+    loop_var: xian_sidecar_image
+    index_var: xian_sidecar_index
+  vars:
+    xian_sidecar_name: "{{ ['postgres', 'graphql'][xian_sidecar_index] }}"
+  when: xian_malachite_action == 'restart'
