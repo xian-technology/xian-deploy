@@ -1,0 +1,56 @@
+---
+- name: Require a system with Docker packages
+  ansible.builtin.assert:
+    that:
+      - ansible_facts['distribution_release'] in docker_host_suites.get(ansible_facts['distribution'], [])
+      - ansible_facts['architecture'] in docker_host_architectures
+    fail_msg: >-
+      Docker can be installed on Ubuntu ({{ docker_host_suites.Ubuntu | join(', ') }})
+      and Debian ({{ docker_host_suites.Debian | join(', ') }})
+      on {{ docker_host_architectures | join(' and ') }}.
+      This host runs {{ ansible_facts['distribution'] }} {{ ansible_facts['distribution_release'] }}
+      on {{ ansible_facts['architecture'] }}.
+    quiet: true
+
+- name: Look for container packages of the distribution
+  ansible.builtin.command:
+    argv: >-
+      {{ ['dpkg-query', '--show', '--showformat', '${db:Status-Status} ${Package}\n']
+         + docker_host_conflicting_packages }}
+  register: docker_host_packages
+  changed_when: false
+  check_mode: false
+  # dpkg-query returns 1 when it does not know one of the packages.
+  failed_when: docker_host_packages.rc not in [0, 1]
+
+- name: Stop when container packages of the distribution are installed
+  ansible.builtin.assert:
+    that: docker_host_installed | length == 0
+    fail_msg: >-
+      Docker's packages cannot be installed next to {{ docker_host_installed | join(', ') }}.
+      Nothing was changed. Removing them stops running containers. When this is
+      acceptable, run: sudo apt-get remove {{ docker_host_installed | join(' ') }}
+    quiet: true
+  vars:
+    docker_host_installed: >-
+      {{ docker_host_packages.stdout_lines | select('match', 'installed ')
+         | map('regex_replace', '^installed ', '') | list }}
+
+- name: Look for other Docker package sources
+  ansible.builtin.find:
+    paths: /etc/apt
+    recurse: true
+    patterns: ["*.list", "*.sources"]
+    excludes: [docker.sources]
+    contains: '[^#]*download\.docker\.com'
+  register: docker_host_other_sources
+
+- name: Stop when Docker is configured in another package source
+  ansible.builtin.assert:
+    that: docker_host_other_sources.matched == 0
+    fail_msg: >-
+      Docker's package source is already configured in
+      {{ docker_host_other_sources.files | map(attribute='path') | join(', ') }}.
+      Nothing was changed. Remove this entry. The role writes
+      /etc/apt/sources.list.d/docker.sources.
+    quiet: true

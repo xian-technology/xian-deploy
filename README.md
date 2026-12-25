@@ -30,7 +30,8 @@ before it pulls or runs a release.
 
 ## Quick Start
 
-You need Ansible on a controller, Linux hosts, and a prepared home for each node.
+You need Ansible on a controller, [Ubuntu or Debian hosts](docs/OPERATIONS.md#docker)
+and a prepared home for each node.
 Follow the [runtime guide](roles/xian_malachite/README.md) to:
 
 1. prepare each node home and install it privately

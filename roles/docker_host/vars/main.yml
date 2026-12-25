@@ -1,0 +1,20 @@
+---
+docker_host_suites:
+  Ubuntu: [jammy, noble, resolute]
+  Debian: [bookworm, trixie]
+
+docker_host_architectures:
+  x86_64: amd64
+  aarch64: arm64
+
+# Docker's packages replace these packages of the distributions.
+docker_host_conflicting_packages:
+  - containerd
+  - docker-buildx
+  - docker-cli
+  - docker-compose
+  - docker-compose-v2
+  - docker-doc
+  - docker.io
+  - podman-docker
+  - runc

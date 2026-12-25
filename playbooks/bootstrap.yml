@@ -2,6 +2,11 @@
 - name: Bootstrap Xian hosts
   hosts: xian_nodes
   become: true
+  pre_tasks:
+    - name: Check that Docker can be installed before changing the host
+      ansible.builtin.import_role:
+        name: docker_host
+        tasks_from: check
   roles:
     - host_hardening
     - docker_host

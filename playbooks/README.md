@@ -8,7 +8,7 @@ trusted release and network pins for each host.
 
 ## Contents
 
-- `bootstrap.yml` installs the host packages.
+- `bootstrap.yml` prepares Ubuntu and Debian hosts and installs Docker.
 - `verify.yml` checks the approved release and prepared identities before
   application initialization. It pulls the verified image without starting
   a service.

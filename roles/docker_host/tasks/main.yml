@@ -1,14 +1,49 @@
 ---
-- name: Install Docker runtime packages
+- name: Install packages required by Docker and the deployment
   ansible.builtin.apt:
     name:
-      - docker.io
-      - docker-compose-plugin
       - ca-certificates
-      - tar
       - gzip
+      - tar
     update_cache: true
     state: present
+
+- name: Create the directory for package keys
+  ansible.builtin.file:
+    path: /etc/apt/keyrings
+    state: directory
+    owner: root
+    group: root
+    mode: "0755"
+
+- name: Install the package key of Docker
+  ansible.builtin.copy:
+    src: docker.asc
+    dest: /etc/apt/keyrings/docker.asc
+    owner: root
+    group: root
+    mode: "0644"
+
+- name: Write the package source of Docker
+  ansible.builtin.template:
+    src: docker.sources.j2
+    dest: /etc/apt/sources.list.d/docker.sources
+    owner: root
+    group: root
+    mode: "0644"
+
+- name: Install Docker without removing existing packages
+  ansible.builtin.apt:
+    name:
+      - containerd.io
+      - docker-buildx-plugin
+      - docker-ce
+      - docker-ce-cli
+      - docker-compose-plugin
+    update_cache: true
+    state: present
+    force_apt_get: true
+    fail_on_autoremove: true
 
 - name: Enable Docker service
   ansible.builtin.systemd_service:
@@ -24,4 +59,3 @@
   when:
     - ansible_user is defined
     - ansible_user != "root"
-
