@@ -1,8 +1,12 @@
 # Playbooks
 
-Prepare and privately install a node home, then follow the
+## Purpose
+
+The commands that prepare hosts and run nodes. Prepare and privately install a node home, then follow the
 [Malachite runtime guide](../roles/xian_malachite/README.md) to set the
 trusted release and network pins for each host.
+
+## Contents
 
 - `bootstrap.yml` installs the host packages.
 - `verify.yml` checks the approved release and prepared identities before
@@ -18,5 +22,7 @@ trusted release and network pins for each host.
   on one target while checking the remaining voting power.
 - `stop.yml` stops the selected services and keeps the prepared homes.
 
-`malachite.yml` implements these lifecycle operations. For certified snapshots,
+## Notes
+
+`malachite.yml` and `tasks/` implement these lifecycle operations. For certified snapshots,
 replay, and pruning, use the commands in the runtime guide.

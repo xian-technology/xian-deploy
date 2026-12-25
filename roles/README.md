@@ -1,12 +1,14 @@
 # Roles
 
-`playbooks/bootstrap.yml` runs two roles in order.
+## Contents
 
-- `host_hardening/` sets the sysctl baseline and supports opt-in SSH and
-  firewall hardening.
-- `docker_host/` installs Docker and Compose and starts the Docker service.
+- [host_hardening/](host_hardening/README.md) — sets the sysctl baseline and offers opt-in SSH
+  and firewall hardening
+- `docker_host/` — installs Docker and Compose and starts the Docker service
+- [xian_malachite/](xian_malachite/README.md) — manages the node: checks the release, verifies
+  the prepared home and the validator clock, renders Compose and checks readiness
 
-The [Malachite role](xian_malachite/README.md) manages the node lifecycle.
-It checks the release, verifies the prepared home and validator clock,
-renders Compose, and checks runtime readiness. Install the prepared home
-privately before deployment.
+## Notes
+
+- `playbooks/bootstrap.yml` runs `host_hardening` and `docker_host` in that order.
+- Install the prepared home privately before you deploy the node.
