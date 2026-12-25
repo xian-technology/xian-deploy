@@ -4,8 +4,13 @@ services:
     network_mode: host
     restart: unless-stopped
     stop_grace_period: 45s
-{% if xian_malachite_profile is defined %}
     labels:
+      # The node reads its configuration only at the start. A new approved digest replaces the container.
+      io.xian.config-sha256: {{ xian_malachite_config_sha256 | to_json }}
+{% if xian_malachite_app_sha256 is defined %}
+      io.xian.app-sha256: {{ xian_malachite_app_sha256 | to_json }}
+{% endif %}
+{% if xian_malachite_profile is defined %}
       io.xian.profile: {{ xian_malachite_profile | to_json }}
 {% endif %}
 {% if xian_malachite_profile | default('') == 'indexer' %}

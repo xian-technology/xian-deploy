@@ -93,6 +93,7 @@ class MalachiteDeployTest(PlaybookTestCase):
             "org.xian.consensus.engine": "malachite", "io.xian.release.manifest-sha": self.recipe,
         }})
         self.variables = {
+            "xian_malachite_config_sha256": "f" * 64,
             "xian_malachite_action": "deploy",
             "xian_malachite_chain_id": "rehearsal",
             "xian_malachite_peer_id": "peer",
@@ -352,6 +353,25 @@ class MalachiteDeployTest(PlaybookTestCase):
                 self.assertPlaySucceeded(result)
                 node = load_yaml(rendered)["services"]["node"]
                 self.assertEqual(node["environment"]["XIAN_MATRICT_VERIFY_PROCESSES"], processes)
+
+    def test_a_newly_approved_configuration_changes_the_node_service(self):
+        # Compose only replaces a container when its service definition changes.
+        source = REPO_ROOT / "roles/xian_malachite/templates/docker-compose.yml.j2"
+        rendered = self.workdir / "docker-compose.yml"
+        nodes = []
+        for options in (
+            {},
+            {"xian_malachite_config_sha256": "c" * 64},
+            {"xian_malachite_app_sha256": "d" * 64},
+        ):
+            self.assertPlaySucceeded(run_play(
+                self.workdir,
+                variables={**self.variables, **options},
+                tasks=[{"ansible.builtin.template": {"src": str(source), "dest": str(rendered)}}],
+            ))
+            nodes.append(load_yaml(rendered)["services"]["node"])
+        self.assertNotEqual(nodes[0], nodes[1])
+        self.assertNotEqual(nodes[0], nodes[2])
 
     def test_dashboard_is_an_opt_in_loopback_service_using_the_verified_node_image(self):
         source = REPO_ROOT / "roles/xian_malachite/templates/docker-compose.yml.j2"

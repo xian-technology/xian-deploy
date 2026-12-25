@@ -103,6 +103,7 @@ class NativeComposeTests(PlaybookTestCase):
             "xian_malachite_runtime": "native",
             "xian_malachite_home": "/srv/node",
             "xian_malachite_image": "registry.invalid/validator@sha256:" + "1" * 64,
+            "xian_malachite_config_sha256": "2" * 64,
             "xian_malachite_profile": "validator",
         }
         options = {"src": str(ROLE / "templates/docker-compose.yml.j2"), "dest": str(rendered)}
@@ -114,7 +115,9 @@ class NativeComposeTests(PlaybookTestCase):
         node = services["node"]
         self.assertTrue(node["read_only"])
         self.assertEqual(node["user"], "10001:10001")
-        self.assertEqual(node["labels"], {"io.xian.profile": "validator"})
+        self.assertEqual(
+            node["labels"], {"io.xian.config-sha256": "2" * 64, "io.xian.profile": "validator"}
+        )
         self.assertNotIn("environment", node)
         self.assertEqual(node["volumes"][0]["target"], "/var/lib/xian/malachite")
 
