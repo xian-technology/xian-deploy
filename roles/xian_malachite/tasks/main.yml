@@ -76,7 +76,8 @@
     xian_malachite_status.json.result.node_info.version | default('') is match('^xian-malachite/') and
     xian_malachite_status.json.result.sync_info.latest_block_height | default(0) | int > 0 and
     not (xian_malachite_status.json.result.sync_info.catching_up | default(true) | bool)
-  retries: 45
+  # Only a start needs time. A question about a stopped node gets its answer at once.
+  retries: "{{ 2 if xian_malachite_action == 'status' else 45 }}"
   delay: 2
   when: xian_malachite_action != 'stop'
 

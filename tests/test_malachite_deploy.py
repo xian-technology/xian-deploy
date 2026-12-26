@@ -47,6 +47,19 @@ class MalachiteDeployTest(PlaybookTestCase):
                 self.assertEqual(imported["ansible.builtin.import_playbook"], "malachite.yml")
                 self.assertEqual(imported["vars"]["xian_malachite_action"], action)
 
+    def test_only_a_start_waits_for_a_node_that_does_not_answer(self):
+        rpc = next(
+            task for task in load_yaml(REPO_ROOT / "roles/xian_malachite/tasks/main.yml")
+            if task.get("register") == "xian_malachite_status"
+        )
+        for action, seconds in {"status": 4, "deploy": 90, "upgrade": 90, "restart": 90}.items():
+            with self.subTest(action=action):
+                variables = {"xian_malachite_action": action, "retries": str(rpc["retries"])}
+                expected = f"retries | int * {rpc['delay']} == {seconds}"
+                self.assertPlaySucceeded(run_play(self.workdir, variables=variables, tasks=[
+                    {"ansible.builtin.assert": {"that": [expected]}},
+                ]))
+
     @classmethod
     def setUpClass(cls):
         super().setUpClass()

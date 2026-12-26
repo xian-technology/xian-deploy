@@ -8,6 +8,10 @@ Earlier releases are on [GitHub](https://github.com/xian-technology/xian-deploy/
 
 ### Changed
 
+- `status.yml`, `health.yml` and `smoke.yml` say within seconds that a node does
+  not answer. They waited as long as a start may take, almost four minutes.
+- `peer-roster.yml` shows why the node refused a new peer list.
+
 - `bootstrap.yml` stops before it changes a host that already has container
   packages of the distribution, such as `docker.io`, or another entry for
   Docker's package source. Remove them first.

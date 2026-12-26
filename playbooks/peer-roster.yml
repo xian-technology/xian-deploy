@@ -73,7 +73,6 @@
           - check-config
       register: peer_candidate
       changed_when: false
-      no_log: true
 
     - name: Require the original local identity
       ansible.builtin.assert:

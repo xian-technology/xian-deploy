@@ -9,6 +9,8 @@ import sys
 import tempfile
 import unittest
 
+from ansible_harness import REPO_ROOT, load_yaml, requires_ansible
+
 SCRIPT = Path(__file__).absolute().parents[1] / "scripts" / "peer_roster.py"
 
 
@@ -61,6 +63,20 @@ def witness(i):
         "connected": [peer(n)["peer_id"] for n in range(1, 6) if n != i],
         "trusted": [binding(peer(n)) for n in range(1, 6) if n != i],
     }
+
+
+class PeerRosterPlaybookTest(unittest.TestCase):
+    @requires_ansible
+    def test_a_refused_candidate_shows_its_reason(self):
+        plays = load_yaml(REPO_ROOT / "playbooks/peer-roster.yml")
+        checks = [
+            task for play in plays for block in play.get("tasks", [])
+            for task in [block, *block.get("block", [])]
+            if task.get("register") == "peer_candidate"
+        ]
+        self.assertEqual(len(checks), 1)
+        # The check prints public identities or an error, never a secret.
+        self.assertFalse(checks[0].get("no_log", False))
 
 
 class PeerRosterTest(unittest.TestCase):
