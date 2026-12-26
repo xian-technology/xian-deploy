@@ -15,7 +15,7 @@
   ansible.builtin.import_tasks: clock.yml
   when:
     - xian_malachite_action != 'stop'
-    - xian_malachite_validator_address | default(none) is not none
+    - xian_malachite_is_validator
 
 - name: Select the deployment engine for offline operations
   ansible.builtin.import_tasks: engine.yml

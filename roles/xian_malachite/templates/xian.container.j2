@@ -66,6 +66,9 @@ Exec=-ec 'password=$$(cat /run/secrets/xian_reader); export POSTGRAPHILE_CONNECT
 {% endif %}
 
 [Service]
+{% if item == 'node' and xian_malachite_is_validator %}
+ExecStartPre=/usr/bin/env PATH=/usr/bin:/bin /usr/bin/python3 -I {{ xian_malachite_runtime_dir }}/check_clock.py
+{% endif %}
 Restart=always
 RestartSec=5
 TimeoutStartSec=150

@@ -16,6 +16,15 @@
         - "{{ xian_quadlet_dir }}"
         - "{{ xian_malachite_runtime_dir }}"
 
+    - name: Install the host clock check for every validator start
+      ansible.builtin.copy:
+        src: check_clock.py
+        dest: "{{ xian_malachite_runtime_dir }}/check_clock.py"
+        owner: root
+        group: root
+        mode: "0644"
+      when: xian_malachite_is_validator
+
     - name: Prepare the dedicated rootless indexer
       ansible.builtin.include_tasks: indexer.yml
       when: xian_malachite_profile | default('') == 'indexer'

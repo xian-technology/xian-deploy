@@ -336,14 +336,21 @@ drift can cause otherwise valid proposals to be rejected and delay finality.
 Chrony continuously synchronizes the Linux host against its configured time
 sources. The container uses the host clock.
 
-The playbook checks Chrony on validator hosts during `deploy`, `restart`, and
-`status`. It requires synchronization to an external source and an estimated
+The playbook checks Chrony on validator hosts during `deploy`, `upgrade`,
+`restart` and `status`. It requires synchronization to an external source and an estimated
 clock error of at most 250 ms, including the remaining correction and the
 source's uncertainty. This keeps routine clock error well within the
-five-second future timestamp allowance in consensus. Deployment and rolling
-restart check the host before starting the container. Automatic service restart runs independently
-of the playbook, so monitor host synchronization while validators run.
+five-second future timestamp allowance in consensus. See
 [Chrony tracking and clock error](https://chrony-project.org/doc/latest/chronyc.html#tracking).
+
+For Podman validators, the role also installs a root-owned copy of
+`check_clock.py` in the runtime directory. The Quadlet runs it as `xian-node`
+on the host before every start, including boot and crash recovery. If that
+account cannot query Chrony or the check fails, systemd retries after five
+seconds. Apply the updated role with a rolling restart to cover existing
+installations. Docker automatic restarts still run independently of Ansible.
+Monitor synchronization continuously on both engines. A startup check cannot
+detect later drift.
 
 Use the site's Chrony service and trusted time sources. On Debian or Ubuntu,
 `xian_malachite_manage_chrony: true` installs and enables the service during

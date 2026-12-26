@@ -63,6 +63,24 @@ class QuadletTest(PlaybookTestCase):
         self.assertPlaySucceeded(result)
         return {file.stem: file.read_text() for file in self.workdir.glob("*.container")}
 
+    def test_clock_check_runs_before_each_validator_start(self):
+        for runtime in ("native", "integrated"):
+            units = self.render(
+                xian_malachite_runtime=runtime,
+                xian_malachite_validator_address="a" * 40,
+                xian_malachite_dashboard=runtime == "integrated",
+            )
+            service = units["node"].split("[Service]")[1].split("[Install]")[0]
+            self.assertIn(f"ExecStartPre=/usr/bin/env PATH=/usr/bin:/bin /usr/bin/python3 -I {self.workdir}/check_clock.py",
+                          service.splitlines())
+            self.assertIn("Restart=always", service.splitlines())
+            self.assertIn("RestartSec=5", service.splitlines())
+        self.assertNotIn("check_clock.py", units["dashboard"])
+
+    def test_clock_check_skips_non_signing_nodes(self):
+        self.assertNotIn("check_clock.py", self.render()["node"])
+        self.assertNotIn("check_clock.py", self.render(xian_malachite_validator_address=None)["node"])
+
     def test_native_maps_the_validator_to_the_node_owner(self):
         units = self.render(xian_malachite_runtime="native")
         self.assertEqual(list(units), ["node"])

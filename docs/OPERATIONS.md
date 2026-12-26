@@ -81,7 +81,12 @@ sudo journalctl _UID="$(id -u xian-node)" _SYSTEMD_USER_UNIT=xian-node.service
 
 Ansible installs user Quadlets under `/etc/containers/systemd/users/<uid>/`.
 The user manager starts them through `default.target`. Use the playbooks for
-changes. A direct systemctl restart skips release and clock checks.
+changes. A direct systemctl restart skips release verification. Validator
+Quadlets run the host Chrony check before every start, even at boot or after
+a crash. On failure systemd retries after five seconds. Check the user journal
+above and run `sudo -u xian-node chronyc -n tracking`. Restore synchronization
+and an estimated clock error at or below 250 ms before returning the host
+to service. Update older units with the rolling restart playbook.
 `stop.yml` leaves a stop marker that also blocks automatic startup.
 An approved start clears it. Retain the root-owned `/opt/xian-malachite/quadlet.json`
 record even while stopped. It binds the home, user, profile, service set,
