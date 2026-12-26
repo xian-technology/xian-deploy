@@ -1,0 +1,70 @@
+---
+- name: Require literal paths safe for Quadlet, systemd and volume arguments
+  ansible.builtin.assert:
+    that:
+      - xian_malachite_home is match(xian_safe_path)
+      - xian_malachite_runtime_dir is match(xian_safe_path)
+
+- name: Require fully qualified digest references for unattended Podman pulls
+  ansible.builtin.assert:
+    that: item is match('^' ~ registry ~ '/[a-z0-9._/-]+@sha256:[0-9a-f]{64}\Z')
+  vars:
+    registry: '((localhost|[a-zA-Z0-9-]+[.][a-zA-Z0-9.-]+)(:[0-9]+)?|[a-zA-Z0-9-]+:[0-9]+)'
+  loop: "{{ [xian_malachite_image] + xian_malachite_sidecars }}"
+  when: xian_malachite_action in ['verify', 'deploy', 'restart', 'upgrade']
+
+- name: Require literal checksums in unit labels
+  ansible.builtin.assert:
+    that:
+      - xian_malachite_config_sha256 is match('^[a-f0-9]{64}\Z')
+      - xian_malachite_app_sha256 is undefined or xian_malachite_app_sha256 is match('^[a-f0-9]{64}\Z')
+  when: xian_malachite_action in ['verify', 'deploy', 'restart', 'upgrade']
+
+- name: Resolve the dedicated service account
+  ansible.builtin.getent:
+    database: passwd
+    key: xian-node
+
+- name: Require an unprivileged user and literal account home
+  ansible.builtin.assert:
+    that:
+      - xian_node_uid | int > 0
+      - xian_node_home is match(xian_safe_path)
+      - xian_malachite_home != xian_node_home
+      - not xian_node_home.startswith(xian_malachite_home ~ '/')
+      - not xian_malachite_home.startswith(xian_node_home ~ '/')
+      - not xian_malachite_runtime_dir.startswith(xian_malachite_home ~ '/')
+      - not xian_malachite_home.startswith(xian_malachite_runtime_dir ~ '/')
+      - xian_malachite_home != xian_malachite_runtime_dir
+
+- name: Require the prepared home to resolve directly on this host
+  ansible.builtin.command:
+    argv: [realpath, -e, "{{ xian_malachite_home }}"]
+  register: xian_resolved_home
+  changed_when: false
+  failed_when: xian_resolved_home.rc != 0 or xian_resolved_home.stdout != xian_malachite_home
+  when: xian_malachite_action != 'stop'
+
+- name: Check access to rootless Podman
+  ansible.builtin.command:
+    argv: "{{ xian_engine + ['info', '--format', 'json'] }}"
+  register: xian_engine_info
+  changed_when: false
+
+- name: Require rootless Podman with Quadlet support
+  ansible.builtin.assert:
+    that:
+      - info.host.security.rootless
+      - info.host.cgroupVersion == 'v2'
+      - info.version.Version is version('5.4', '>=')
+  vars:
+    info: "{{ xian_engine_info.stdout | from_json }}"
+
+- name: Check the prepared directory without changing ownership
+  ansible.builtin.stat:
+    path: "{{ xian_malachite_home }}"
+  register: xian_node_data
+  when: xian_malachite_action != 'stop'
+  failed_when: >-
+    not xian_node_data.stat.isdir | default(false) or
+    xian_node_data.stat.uid != xian_node_uid | int or xian_node_data.stat.mode != '0700'

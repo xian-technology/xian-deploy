@@ -1,0 +1,48 @@
+---
+- name: Check for the user Quadlet generator
+  ansible.builtin.stat:
+    path: /usr/lib/systemd/user-generators/podman-user-generator
+    follow: true
+  register: podman_host_generator
+  failed_when: not podman_host_generator.stat.executable | default(false)
+
+- name: Refuse to repurpose an existing login or privileged account
+  ansible.builtin.getent:
+    database: passwd
+    key: xian-node
+    fail_key: false
+  register: podman_host_existing
+  failed_when: >-
+    existing is not none and
+    (existing[1] | int == 0 or existing[2] | int == 0 or existing[5] != '/usr/sbin/nologin')
+  vars:
+    existing: "{{ podman_host_existing.ansible_facts.getent_passwd['xian-node'] }}"
+
+# A regular account gets subordinate UID/GID ranges from useradd.
+- name: Create the dedicated password-locked node account
+  ansible.builtin.user:
+    name: xian-node
+    create_home: true
+    password_lock: true
+    shell: /usr/sbin/nologin
+  register: podman_host_account
+
+- name: Require an unprivileged account and subordinate IDs
+  ansible.builtin.command:
+    argv: "{{ ['getsubids'] + item + ['xian-node'] }}"
+  loop: [[], [-g]]
+  register: podman_host_ranges
+  changed_when: false
+  failed_when: >-
+    podman_host_account.uid == 0 or podman_host_ranges.rc != 0 or
+    not podman_host_ranges.stdout or podman_host_ranges.stdout_lines[0].split()[-1] | int < 65536
+
+- name: Run the user manager at boot without an interactive login
+  ansible.builtin.command:
+    argv: [loginctl, enable-linger, xian-node]
+    creates: /var/lib/systemd/linger/xian-node
+
+- name: Start the user manager now
+  ansible.builtin.systemd_service:
+    name: "user@{{ podman_host_account.uid }}.service"
+    state: started

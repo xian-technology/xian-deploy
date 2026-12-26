@@ -1,0 +1,100 @@
+---
+- name: Verify the rootless lifecycle target
+  ansible.builtin.import_tasks: installed_quadlet.yml
+
+- name: Prepare the approved services
+  when: xian_malachite_action in ['deploy', 'upgrade', 'restart']
+  block:
+    - name: Create root-managed directories for the user generator and deployment record
+      ansible.builtin.file:
+        path: "{{ item }}"
+        state: directory
+        owner: root
+        group: root
+        mode: "0755"
+      loop:
+        - "{{ xian_quadlet_dir }}"
+        - "{{ xian_malachite_runtime_dir }}"
+
+    - name: Install the host clock check for every validator start
+      ansible.builtin.copy:
+        src: check_clock.py
+        dest: "{{ xian_malachite_runtime_dir }}/check_clock.py"
+        owner: root
+        group: root
+        mode: "0644"
+      when: xian_malachite_is_validator
+
+    - name: Prepare the dedicated rootless indexer
+      ansible.builtin.include_tasks: indexer.yml
+      when: xian_malachite_profile | default('') == 'indexer'
+
+    - name: Install only the verified digest-pinned Quadlets
+      ansible.builtin.template:
+        src: xian.container.j2
+        dest: "{{ xian_quadlet_dir }}/xian-{{ item }}.container"
+        owner: root
+        group: root
+        mode: "0644"
+      loop: "{{ xian_unit_images.keys() | list }}"
+      register: xian_rendered
+
+    - name: Record installed unit checksums
+      ansible.builtin.stat:
+        path: "{{ xian_quadlet_dir }}/xian-{{ item }}.container"
+        checksum_algorithm: sha256
+      loop: "{{ xian_unit_images.keys() | list }}"
+      register: xian_checksums
+
+    - name: Retain the approved binding across container removal
+      ansible.builtin.copy:
+        content: "{{ record | to_nice_json }}\n"
+        dest: "{{ xian_malachite_runtime_dir }}/quadlet.json"
+        mode: "0600"
+      vars:
+        record:
+          target: "{{ xian_unit_target }}"
+          images: "{{ xian_unit_images }}"
+          checksums: "{{ dict(xian_unit_images.keys() | zip(xian_checksums.results | map(attribute='stat.checksum'))) }}"
+
+    - name: Generate the systemd user services
+      ansible.builtin.command:
+        argv: "{{ xian_user_systemctl + ['daemon-reload'] }}"
+      changed_when: false
+
+    - name: Require the expected generated units without local overrides
+      ansible.builtin.command:
+        argv: "{{ xian_user_systemctl + ['show', 'xian-' ~ item ~ '.service', '-p', 'SourcePath', '-p', 'DropInPaths'] }}"
+      loop: "{{ xian_unit_images.keys() | list }}"
+      register: xian_generated
+      changed_when: false
+      failed_when: >-
+        xian_generated.rc != 0 or
+        xian_generated.stdout_lines | select('match', '^DropInPaths=(/usr/lib/systemd/user/service[.]d/[^ ]+ *)*$') | list | length != 1 or
+        ('SourcePath=' ~ xian_quadlet_dir ~ '/xian-' ~ item ~ '.container') not in xian_generated.stdout_lines
+
+- name: Keep an explicit stop effective across reboots
+  ansible.builtin.file:
+    path: "{{ xian_malachite_runtime_dir }}/stopped"
+    state: "{{ 'touch' if xian_malachite_action == 'stop' else 'absent' }}"
+    mode: "0644"
+    modification_time: preserve
+    access_time: preserve
+  when: xian_malachite_action != 'status'
+
+- name: Apply the operation in the dedicated systemd user manager
+  ansible.builtin.command:
+    argv: "{{ xian_user_systemctl + [operation] + xian_unit_services }}"
+  changed_when: true
+  when: xian_malachite_action != 'status'
+  vars:
+    operation: >-
+      {{ 'stop' if xian_malachite_action == 'stop' else
+         'start' if xian_malachite_action == 'deploy' and not xian_rendered.changed else 'restart' }}
+
+- name: Confirm every rootless service is active
+  ansible.builtin.command:
+    argv: "{{ xian_user_systemctl + ['is-active', item] }}"
+  changed_when: false
+  loop: "{{ xian_unit_services }}"
+  when: xian_malachite_action != 'stop'

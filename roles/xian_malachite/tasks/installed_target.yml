@@ -1,65 +1,8 @@
 ---
-- name: Check that the installed Compose file references the trusted image
-  ansible.builtin.command:
-    argv: "{{ xian_malachite_compose_command + ['config', '--images'] }}"
-    chdir: "{{ xian_malachite_runtime_dir }}"
-  register: xian_malachite_installed_images
-  changed_when: false
-  failed_when: >-
-    xian_malachite_installed_images.rc != 0 or
-    (xian_malachite_installed_images.stdout_lines | unique | sort) != ([xian_malachite_image] + xian_malachite_sidecars) | sort
-  when: xian_malachite_action == 'restart'
+- name: Verify the installed Compose target
+  ansible.builtin.include_tasks: installed_compose.yml
+  when: not xian_podman
 
-- name: Resolve the installed Malachite container
-  ansible.builtin.command:
-    argv: "{{ xian_malachite_compose_command + ['ps', '--all', '--quiet', 'node'] }}"
-    chdir: "{{ xian_malachite_runtime_dir }}"
-  register: xian_malachite_installed_container
-  changed_when: false
-  failed_when: >-
-    xian_malachite_installed_container.rc != 0 or
-    (xian_malachite_action != 'deploy' and not xian_malachite_installed_container.stdout)
-
-- name: Inspect the installed Malachite container
-  ansible.builtin.command:
-    argv: [docker, inspect, "{{ xian_malachite_installed_container.stdout }}"]
-  register: xian_malachite_container_inspect
-  changed_when: false
-  when: xian_malachite_installed_container.stdout | length > 0
-
-- name: Match the installed container to the approved prepared home
-  ansible.builtin.assert:
-    that:
-      - xian_malachite_action != 'restart' or xian_malachite_container.Config.Image == xian_malachite_image
-      - xian_malachite_home_mounts | length == 1
-      - >-
-        (xian_malachite_container.Config.Labels | default({}, true)).get('io.xian.profile', '')
-        == xian_malachite_profile | default('')
-      - >-
-        (xian_malachite_container.Config.Labels | default({}, true)).get('io.xian.runtime', 'integrated')
-        == xian_malachite_runtime
-      - xian_malachite_runtime_mounts | length == 1
-  when: xian_malachite_installed_container.stdout | length > 0
-  vars:
-    xian_malachite_container: "{{ xian_malachite_container_inspect.stdout | from_json | first }}"
-    xian_malachite_runtime_mounts: >-
-      {{ xian_malachite_container.Mounts
-         | selectattr('Destination', 'match', '^/var/lib/xian/malachite(/|$)')
-         | list }}
-    xian_malachite_home_mounts: >-
-      {{ xian_malachite_runtime_mounts
-         | selectattr('Type', 'eq', 'bind')
-         | selectattr('Source', 'eq', xian_malachite_home)
-         | selectattr('Destination', 'eq', '/var/lib/xian/malachite')
-         | selectattr('RW', 'eq', true)
-         | list }}
-
-- name: Confirm every installed indexer sidecar before restart
-  ansible.builtin.include_tasks: installed_sidecar.yml
-  loop: "{{ xian_malachite_sidecars }}"
-  loop_control:
-    loop_var: xian_sidecar_image
-    index_var: xian_sidecar_index
-  vars:
-    xian_sidecar_name: "{{ ['postgres', 'graphql'][xian_sidecar_index] }}"
-  when: xian_malachite_action == 'restart'
+- name: Verify the installed Quadlet target
+  ansible.builtin.include_tasks: installed_quadlet.yml
+  when: xian_podman

@@ -6,11 +6,11 @@
   and firewall hardening
 - `docker_host/` — installs Docker and Compose from Docker's package source and
   starts the Docker service
+- `podman_host/` — installs Podman and starts a lingering user manager for `xian-node`
 - [xian_malachite/](xian_malachite/README.md) — manages the node: checks the release, verifies
-  the prepared home and the validator clock, renders Compose and checks readiness
+  the prepared home and the validator clock, renders Compose or Quadlet and checks readiness
 
 ## Notes
 
-- `playbooks/bootstrap.yml` checks the host for `docker_host`, then runs
-  `host_hardening` and `docker_host`.
+- `playbooks/bootstrap.yml` checks the selected engine before hardening and installation.
 - Install the prepared home privately before you deploy the node.

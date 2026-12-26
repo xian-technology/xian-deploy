@@ -3,10 +3,24 @@
   hosts: xian_nodes
   become: true
   pre_tasks:
+    - name: Require an explicit supported container runtime
+      ansible.builtin.assert:
+        that: xian_container_runtime | default('docker') in ['docker', 'podman']
+
     - name: Check that Docker can be installed before changing the host
       ansible.builtin.import_role:
         name: docker_host
         tasks_from: check
+      when: xian_container_runtime | default('docker') == 'docker'
+
+    - name: Check rootless Quadlet prerequisites before changing the host
+      ansible.builtin.import_role:
+        name: podman_host
+        tasks_from: check
+      when: xian_container_runtime | default('docker') == 'podman'
   roles:
     - host_hardening
-    - docker_host
+    - role: docker_host
+      when: xian_container_runtime | default('docker') == 'docker'
+    - role: podman_host
+      when: xian_container_runtime | default('docker') == 'podman'

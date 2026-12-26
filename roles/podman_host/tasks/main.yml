@@ -1,0 +1,12 @@
+---
+- name: Install distribution Podman and rootless dependencies
+  ansible.builtin.apt:
+    name: [podman, uidmap, libpam-systemd, dbus-user-session, passt, fuse-overlayfs, ca-certificates]
+    state: present
+    update_cache: true
+    cache_valid_time: 3600
+    force_apt_get: true
+    fail_on_autoremove: true
+
+- name: Prepare the unprivileged node account
+  ansible.builtin.import_tasks: account.yml

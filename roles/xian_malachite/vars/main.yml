@@ -5,3 +5,47 @@ xian_malachite_compose_command: [docker, compose, --file, docker-compose.yml]
 xian_malachite_sidecars: >-
   {{ ([xian_malachite_postgres_image] + ([xian_malachite_graphql_image] if xian_malachite_graphql_image is defined else []))
      if xian_malachite_profile | default('') == 'indexer' else [] }}
+xian_malachite_is_validator: "{{ xian_malachite_validator_address | default(none) is not none }}"
+xian_podman: "{{ xian_container_runtime == 'podman' }}"
+xian_safe_path: '^(/[a-zA-Z0-9_-][a-zA-Z0-9_.-]*)+\Z'
+xian_node_uid: "{{ ansible_facts.getent_passwd['xian-node'][1] }}"
+xian_node_home: "{{ ansible_facts.getent_passwd['xian-node'][4] }}"
+xian_user_command:
+  - runuser
+  - -u
+  - xian-node
+  - --
+  - env
+  - -i
+  - -C
+  - /
+  - "HOME={{ xian_node_home }}"
+  - USER=xian-node
+  - PATH=/usr/local/bin:/usr/bin:/bin
+  - "XDG_RUNTIME_DIR=/run/user/{{ xian_node_uid }}"
+  - "DBUS_SESSION_BUS_ADDRESS=unix:path=/run/user/{{ xian_node_uid }}/bus"
+xian_engine: "{{ xian_user_command + ['podman'] if xian_podman else ['docker'] }}"
+xian_user_systemctl: "{{ xian_user_command + ['systemctl', '--user'] }}"
+xian_quadlet_dir: "/etc/containers/systemd/users/{{ xian_node_uid }}"
+xian_native_mapping: ['--userns=keep-id:uid=10001,gid=10001', '--user=10001:10001']
+xian_check_command: >-
+  {{ xian_engine + ['run', '--rm'] + (['--pull=never'] if xian_podman or xian_check_offline | default(false) else [])
+     + (xian_native_mapping if xian_podman and xian_malachite_runtime == 'native' else [])
+     + ['--network', 'none', '--cap-drop', 'ALL', '--security-opt', 'no-new-privileges:true', '--entrypoint'] }}
+xian_check_home: >-
+  {{ ['--volume', xian_malachite_home ~ ':/var/lib/xian/malachite:ro,z'] if xian_podman else
+     ['--mount', 'type=bind,"source=' ~ xian_malachite_home | replace('"', '""') ~ '",target=/var/lib/xian/malachite,readonly'] }}
+xian_check_config: >-
+  {{ xian_check_command + ['xian-malachite'] + xian_check_home + [xian_malachite_image, '--config'] }}
+xian_unit_images: >-
+  {{ {'node': xian_malachite_image}
+     | combine({'dashboard': xian_malachite_image} if xian_malachite_dashboard | default(false) | bool else {})
+     | combine(dict(['postgres', 'graphql'] | zip(xian_malachite_sidecars))) }}
+xian_unit_services: "{{ xian_unit_images.keys() | map('regex_replace', '^(.+)$', 'xian-\\1.service') | list }}"
+xian_unit_target:
+  uid: "{{ xian_node_uid }}"
+  home: "{{ xian_malachite_home }}"
+  runtime: "{{ xian_malachite_runtime }}"
+  profile: "{{ xian_malachite_profile | default('') }}"
+  services: "{{ xian_unit_services }}"
+xian_credentials_dir: "{{ xian_node_home ~ '/xian-credentials' if xian_podman else xian_malachite_runtime_dir ~ '/credentials' }}"

@@ -1,24 +1,29 @@
 ---
 - name: Fetch approved indexer images by immutable digest
   ansible.builtin.command:
-    argv: [docker, pull, "{{ item }}"]
+    argv: "{{ xian_engine + ['pull', item] }}"
   changed_when: false
   loop: "{{ xian_malachite_sidecars }}"
-  when: xian_malachite_deploying
+  when: xian_malachite_deploying or xian_podman
 
 - name: Preserve the database credentials across restarts and upgrades
-  ansible.builtin.script:
-    cmd: >-
-      indexer_credentials.py {{ (xian_malachite_runtime_dir ~ '/credentials') | quote }}
-      {{ 'deploy' if xian_malachite_action == 'deploy' and not
-         xian_malachite_installed_compose.stat.exists | default(false) else 'verify' }}
-    executable: /usr/bin/python3
+  ansible.builtin.command:
+    expand_argument_vars: false
+    argv: >-
+      {{ (xian_user_command if xian_podman else []) +
+         ['/usr/bin/python3', '-c', lookup('ansible.builtin.file', role_path ~ '/files/indexer_credentials.py'),
+          xian_credentials_dir, 'deploy' if xian_malachite_action == 'deploy' and not installed else 'verify'] }}
   register: xian_malachite_credentials
   changed_when: xian_malachite_credentials.stdout | trim == 'created'
+  vars:
+    installed: >-
+      {{ xian_quadlet_record.stat.exists if xian_podman else
+         xian_malachite_installed_compose.stat.exists | default(false) }}
 
 - name: Install the one-time Postgres role initialization
   ansible.builtin.copy:
     src: init-indexer.sql
     dest: "{{ xian_malachite_runtime_dir }}/init-indexer.sql"
     mode: "0444"
+    setype: "{{ 'container_file_t' if xian_podman else omit }}"
   when: xian_malachite_deploying

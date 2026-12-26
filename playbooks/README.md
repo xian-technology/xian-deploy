@@ -8,7 +8,7 @@ trusted release and network pins for each host.
 
 ## Contents
 
-- `bootstrap.yml` prepares Ubuntu and Debian hosts and installs Docker.
+- `bootstrap.yml` prepares Ubuntu and Debian hosts and installs Docker by default or [rootless Podman](../docs/OPERATIONS.md#rootless-podman).
 - `verify.yml` checks the approved release and prepared identities before
   application initialization. It pulls the verified image without starting
   a service.

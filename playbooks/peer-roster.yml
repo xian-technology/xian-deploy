@@ -35,6 +35,7 @@
       ansible.builtin.include_role:
         name: xian_malachite
         tasks_from: verify_release
+        public: true
 
     - name: Verify installed container mount and image
       ansible.builtin.include_role:
@@ -51,26 +52,9 @@
     - name: Verify candidate with the same signed native binary
       ansible.builtin.command:
         expand_argument_vars: false
-        argv:
-          - docker
-          - run
-          - --pull=never
-          - --rm
-          - --network
-          - none
-          - --cap-drop
-          - ALL
-          - --security-opt
-          - no-new-privileges:true
-          - --entrypoint
-          - xian-malachite
-          - --mount
-          - >-
-            type=bind,"source={{ xian_malachite_home | replace('"', '""') }}",target=/var/lib/xian/malachite,readonly
-          - "{{ xian_malachite_image }}"
-          - --config
-          - /var/lib/xian/malachite/node.peers.next.json
-          - check-config
+        argv: "{{ xian_check_config + ['/var/lib/xian/malachite/node.peers.next.json', 'check-config'] }}"
+      vars:
+        xian_check_offline: true
       register: peer_candidate
       changed_when: false
 

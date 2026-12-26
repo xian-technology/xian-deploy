@@ -15,52 +15,19 @@
   ansible.builtin.import_tasks: clock.yml
   when:
     - xian_malachite_action != 'stop'
-    - xian_malachite_validator_address | default(none) is not none
+    - xian_malachite_is_validator
 
-- name: Check whether this deployment already has an installed Compose file
-  ansible.builtin.stat:
-    path: "{{ xian_malachite_runtime_dir }}/docker-compose.yml"
-  register: xian_malachite_installed_compose
-  when: xian_malachite_action == 'deploy'
+- name: Select the deployment engine for offline operations
+  ansible.builtin.import_tasks: engine.yml
+  when: xian_malachite_action in ['stop', 'status']
 
-- name: Verify the installed Malachite lifecycle target
-  ansible.builtin.import_tasks: installed_target.yml
-  when: >-
-    xian_malachite_action in ['restart', 'upgrade'] or
-    xian_malachite_installed_compose.stat.exists | default(false)
+- name: Manage the Docker Compose deployment
+  ansible.builtin.include_tasks: compose.yml
+  when: not xian_podman
 
-- name: Create the Malachite runtime directory
-  ansible.builtin.file:
-    path: "{{ xian_malachite_runtime_dir }}"
-    state: directory
-    mode: "0700"
-  when: xian_malachite_deploying
-
-- name: Prepare the dedicated indexer
-  ansible.builtin.import_tasks: indexer.yml
-  when:
-    - xian_malachite_profile | default('') == 'indexer'
-    - xian_malachite_deploying or xian_malachite_action == 'restart'
-
-- name: Render the Malachite runtime
-  ansible.builtin.template:
-    src: docker-compose.yml.j2
-    dest: "{{ xian_malachite_runtime_dir }}/docker-compose.yml"
-    mode: "0600"
-  when: xian_malachite_deploying
-
-- name: Apply the requested Malachite lifecycle operation
-  ansible.builtin.command:
-    argv: "{{ xian_malachite_compose_command + xian_malachite_compose_args[xian_malachite_compose_action] }}"
-    chdir: "{{ xian_malachite_runtime_dir }}"
-  changed_when: true
-  when: xian_malachite_action != 'status'
-  vars:
-    xian_malachite_compose_action: "{{ 'deploy' if xian_malachite_deploying else xian_malachite_action }}"
-    xian_malachite_compose_args:
-      deploy: [up, -d, --pull, never, --remove-orphans]
-      restart: [restart]
-      stop: [stop]
+- name: Manage the rootless Podman deployment
+  ansible.builtin.include_tasks: quadlet.yml
+  when: xian_podman
 
 - name: Verify Malachite RPC is on the expected chain and caught up
   ansible.builtin.uri:
