@@ -7,8 +7,8 @@ Keep [secrets](SECRETS.md) separate from the inventory.
 
 ## Host Bootstrap Hardening
 
-`playbooks/bootstrap.yml` checks that [Docker](#docker) can be installed, then
-runs `host_hardening` and `docker_host`.
+`playbooks/bootstrap.yml` checks the prerequisites for [Docker](#docker) (default)
+or [rootless Podman](#rootless-podman), then runs `host_hardening` and the selected host role.
 
 The default hardening baseline writes `/etc/sysctl.d/90-xian-hardening.conf`
 with conservative network and kernel settings. Access-affecting controls are
@@ -47,6 +47,47 @@ The playbook never removes packages. It stops before it changes the host when:
 A second run leaves an installed Docker at its version. The unattended upgrades
 of the distribution do not cover Docker's source, so install Docker updates
 yourself, one host at a time.
+
+## Rootless Podman
+
+Choose a fresh Debian 13 or Ubuntu 26.04 host on amd64 or arm64 with systemd
+and cgroups v2. In your private inventory set `xian_container_runtime: podman`
+for that host. Keep this setting for every playbook. Never run two copies
+of a validator with the same signing identity.
+
+```bash
+ansible-playbook -i "$INVENTORY" playbooks/bootstrap.yml
+```
+
+Bootstrap uses administrative access to install the distribution's Podman
+(5.4 or newer) and rootless dependencies. Reserve the `xian-node` account
+for this service. Bootstrap creates a password-locked account, checks for
+65,536 subordinate UIDs and GIDs, and enables lingering so the user manager
+runs at boot. If the range check fails, allocate non-overlapping ranges
+in `/etc/subuid` and `/etc/subgid` before retrying.
+
+Install the [prepared home](../roles/xian_malachite/README.md#rootless-podman)
+privately for this account. Keep the same release approvals, use fully
+qualified registry names with digests, and ensure the account can pull
+each image. Run the normal verification, deployment and lifecycle playbooks.
+
+Inspect the generated service and its journal on the host.
+
+```bash
+sudo -u xian-node -H env XDG_RUNTIME_DIR="/run/user/$(id -u xian-node)" \
+  systemctl --user status xian-node.service
+sudo journalctl _UID="$(id -u xian-node)" _SYSTEMD_USER_UNIT=xian-node.service
+```
+
+Ansible installs user Quadlets under `/etc/containers/systemd/users/<uid>/`.
+The user manager starts them through `default.target`. Use the playbooks for
+changes. A direct systemctl restart skips release and clock checks.
+`stop.yml` leaves a stop marker that also blocks automatic startup.
+An approved start clears it. Retain the root-owned `/opt/xian-malachite/quadlet.json`
+record even while stopped. It binds the home, user, profile, service set,
+image digests and unit checksums. Investigate any drift before restoring
+the approved files. Engine changes and changes to the service set require
+a separately prepared deployment.
 
 ## Lifecycle
 

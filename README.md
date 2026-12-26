@@ -28,6 +28,10 @@ manifest. The controller checks the Cosign signature and requires three of five
 [offline SLH-DSA approvals](roles/xian_malachite/README.md#offline-release-approval)
 before it pulls or runs a release.
 
+Docker Compose is the default. For rootless Podman with systemd Quadlet,
+set `xian_container_runtime: podman` in the private inventory before
+[bootstrapping a fresh host](docs/OPERATIONS.md#rootless-podman).
+
 ## Quick Start
 
 You need Ansible on a controller, [Ubuntu or Debian hosts](docs/OPERATIONS.md#docker)
@@ -56,7 +60,7 @@ trusted metadata database across upgrades and root rotations.
 
 | Playbook | Purpose |
 | --- | --- |
-| `bootstrap.yml` | install host packages, Docker and the hardening baseline |
+| `bootstrap.yml` | install the selected engine and the hardening baseline |
 | `verify.yml` | check the approved release and prepared identities without starting a service |
 | `deploy.yml` | start the initial validator group together |
 | `health.yml`, `status.yml`, `smoke.yml` | check the chain, peers, synchronization and stores |
@@ -89,8 +93,8 @@ initialization step before `deploy.yml`.
 
 - `playbooks/` — host bootstrap and node lifecycle entrypoints
 - `roles/xian_malachite/` — verifies homes, images and validator clocks, and
-  renders and manages the Compose runtime
-- `roles/host_hardening/`, `roles/docker_host/` — host baseline and Docker
+  manages Compose or rootless Quadlet services
+- `roles/host_hardening/`, `roles/docker_host/`, `roles/podman_host/` — host baseline and engine setup
 - `inventories/` — the example inventory with the required host bindings
 - `scripts/` — peer roster helper
 - `tests/` — deployment behavior on fixture homes

@@ -28,7 +28,7 @@ separate. Both runtimes check signer role, retention and RPC readiness.
 
 1. Follow the [home preparation guide](README.md). Include `--metrics` with
    `xian node malachite prepare`. Use a separate private runtime directory
-   outside the home. Keep one Compose project per host. For replicas omit
+   outside the home. Keep one deployment per host. For replicas omit
    the validator address, validator key and remote signer. Do not copy
    validator files onto a replica.
 2. Stage `app/config/xian.toml` in the prepared home. Set the private host
@@ -86,9 +86,11 @@ password_file = "/run/secrets/xian_bds"
 rpc_url = "http://127.0.0.1:26657"
 ```
 
-The first deployment creates a private `credentials/` directory in the
-runtime and a persistent `indexer-data` volume. Keep the directory owned by
-root with mode 0700. Its individual files are mounted read-only and readable
+With Docker, the first deployment creates a root-owned `credentials/`
+directory in the runtime and a persistent `indexer-data` volume. With
+rootless Podman, `xian-node` owns `~/xian-credentials/` and the
+`xian-indexer-data` volume. Keep the credential directory at mode 0700.
+Its individual files are mounted read-only and readable
 by the container users. Back up the entire directory privately with the
 database. Never copy individual credentials to a shared directory or put them
 in inventory. Database initialization runs once on an empty volume. Reuse

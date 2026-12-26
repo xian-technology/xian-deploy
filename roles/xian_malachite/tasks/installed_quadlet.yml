@@ -1,0 +1,67 @@
+---
+# Quadlet removes containers on stop. Keep the approved target independently.
+- name: Locate the installed Quadlet record
+  ansible.builtin.stat:
+    path: "{{ xian_malachite_runtime_dir }}/quadlet.json"
+  register: xian_quadlet_record
+
+- name: Require an existing installation except on first deploy
+  ansible.builtin.assert:
+    that: xian_quadlet_record.stat.exists or xian_malachite_action == 'deploy'
+
+- name: Read the approved Quadlet target
+  ansible.builtin.slurp:
+    src: "{{ xian_malachite_runtime_dir }}/quadlet.json"
+  register: xian_quadlet_saved
+  when: xian_quadlet_record.stat.exists
+
+- name: Refuse changing the account, home, runtime or service set in place
+  ansible.builtin.assert:
+    that:
+      - saved.target == xian_unit_target
+      - xian_malachite_action not in ['restart', 'status'] or saved.images == xian_unit_images
+  vars:
+    saved: "{{ xian_quadlet_saved.content | b64decode | from_json }}"
+  when: xian_quadlet_record.stat.exists
+
+- name: Verify the installed units before replacing or starting them
+  ansible.builtin.stat:
+    path: "{{ xian_quadlet_dir }}/xian-{{ item }}.container"
+    checksum_algorithm: sha256
+  loop: "{{ xian_unit_images.keys() | list }}"
+  register: xian_unit_file
+  failed_when: >-
+    (xian_unit_file.stat.checksum | default(none) != saved.checksums[item]
+     if xian_quadlet_record.stat.exists else xian_unit_file.stat.exists)
+  vars:
+    saved: "{{ xian_quadlet_saved.content | b64decode | from_json }}"
+  when: xian_malachite_action != 'stop'
+
+- name: Look for existing rootless containers
+  ansible.builtin.command:
+    argv: "{{ xian_engine + ['container', 'exists', 'xian-' ~ item] }}"
+  loop: "{{ xian_unit_images.keys() | list }}"
+  changed_when: false
+  register: xian_existing
+  failed_when: xian_existing.rc not in [0, 1] or (xian_existing.rc == 0 and not xian_quadlet_record.stat.exists)
+  when: xian_malachite_action != 'stop'
+
+- name: Check installed rootless images and writable node mount
+  ansible.builtin.command:
+    argv: "{{ xian_engine + ['container', 'inspect', 'xian-' ~ item.item] }}"
+  loop: "{{ xian_existing.results }}"
+  loop_control:
+    label: "{{ item.item }}"
+  when: xian_malachite_action != 'stop' and item.rc == 0
+  changed_when: false
+  no_log: true
+  register: xian_inspection
+  failed_when: >-
+    xian_inspection.rc != 0 or container.ImageName != saved.images[item.item] or
+    (item.item == 'node' and (mounts | length != 1 or mounts[0].Type != 'bind' or
+     mounts[0].Destination != '/var/lib/xian/malachite' or not mounts[0].RW or
+     mounts[0].Source != xian_malachite_home))
+  vars:
+    saved: "{{ xian_quadlet_saved.content | b64decode | from_json }}"
+    container: "{{ xian_inspection.stdout | from_json | first }}"
+    mounts: "{{ container.Mounts | selectattr('Destination', 'match', '^/var/lib/xian/malachite(/|$)') | list }}"

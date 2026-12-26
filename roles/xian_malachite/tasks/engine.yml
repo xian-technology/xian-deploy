@@ -1,0 +1,15 @@
+---
+- name: Select a supported deployment engine
+  ansible.builtin.assert:
+    that: xian_container_runtime in ['docker', 'podman']
+
+- name: Look for a different container runtime on this host
+  ansible.builtin.stat:
+    path: "{{ xian_malachite_runtime_dir }}/{{ 'docker-compose.yml' if xian_podman else 'quadlet.json' }}"
+    get_checksum: false
+  register: xian_other_runtime
+  failed_when: xian_other_runtime.stat.exists
+
+- name: Resolve the rootless engine and user manager
+  ansible.builtin.include_tasks: rootless.yml
+  when: xian_podman

@@ -28,6 +28,7 @@ class MalachiteDeployTest(PlaybookTestCase):
         inventory = json.loads(result.stdout)
         self.assertEqual(inventory["xian_nodes"]["hosts"], ["validator"])
         host = inventory["_meta"]["hostvars"]["validator"]
+        self.assertEqual(host["xian_container_runtime"], "docker")
         self.assertEqual(host["ansible_host"], "validator.example.invalid")
         self.assertEqual(host["xian_malachite_image"], "")
         self.assertEqual(host["xian_malachite_genesis_sha256"], "")
@@ -260,6 +261,20 @@ class MalachiteDeployTest(PlaybookTestCase):
         self.assertPlaySucceeded(
             self.installed_target(runtime_label="native", xian_malachite_runtime="native")
         )
+
+    def test_unknown_engine_never_falls_back_to_docker(self):
+        self.assertPlayFailed(self.preflight(xian_container_runtime="auto"), "xian_container_runtime")
+
+    def test_podman_refuses_unsafe_unit_paths_before_accessing_the_host(self):
+        self.assertPlayFailed(self.preflight(xian_container_runtime="podman"), "xian_malachite_home")
+
+    def test_docker_refuses_a_quadlet_installation(self):
+        runtime = self.workdir / "runtime"
+        runtime.mkdir()
+        (runtime / "quadlet.json").write_text("{}")
+        self.assertPlayFailed(self.preflight(
+            tasks_from="main.yml", xian_malachite_action="stop", xian_malachite_runtime_dir=str(runtime),
+        ), "different container runtime")
 
     def test_accepts_signed_release_bound_to_prepared_replica(self):
         self.assertPlaySucceeded(self.preflight())

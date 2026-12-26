@@ -7,10 +7,9 @@ digest, and trusted release signature.
 
 The [Malachite role](../roles/xian_malachite/README.md) verifies the approved
 image and home, checks validator clock synchronization, and renders Docker
-Compose. The node serves RPC on loopback. Peer traffic and optional metrics
+Compose by default or rootless Podman Quadlets on opted-in hosts. The node serves RPC on loopback. Peer traffic and optional metrics
 use the declared private interface. Rolling restarts and upgrades advance
 one host at a time after the application and consensus stores agree.
 
-The host bootstrap roles (`host_hardening` and `docker_host`) prepare Docker
-hosts separately. Operators install prepared homes privately and configure
+Bootstrap runs `host_hardening` and either `docker_host` or `podman_host`. Operators install prepared homes privately and configure
 [host access](OPERATIONS.md#host-bootstrap-hardening) before deployment.

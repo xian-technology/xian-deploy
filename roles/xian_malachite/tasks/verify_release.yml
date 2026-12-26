@@ -1,4 +1,7 @@
 ---
+- name: Select the deployment engine before verifying the release
+  ansible.builtin.import_tasks: engine.yml
+
 - name: Validate inventory trust and private peer address
   ansible.builtin.assert:
     that:
@@ -116,13 +119,13 @@
 
 - name: Fetch the signed Malachite image by immutable digest
   ansible.builtin.command:
-    argv: [docker, pull, "{{ xian_malachite_image }}"]
+    argv: "{{ xian_engine + ['pull', xian_malachite_image] }}"
   changed_when: false
   when: xian_malachite_deploying or xian_malachite_action == 'verify'
 
 - name: Inspect release artifact metadata
   ansible.builtin.command:
-    argv: [docker, image, inspect, "{{ xian_malachite_image }}"]
+    argv: "{{ xian_engine + ['image', 'inspect', xian_malachite_image] }}"
   register: xian_malachite_image_inspect
   changed_when: false
 
@@ -144,25 +147,7 @@
 - name: Validate the prepared home with the pinned production binary
   ansible.builtin.command:
     expand_argument_vars: false
-    argv:
-      - docker
-      - run
-      - --rm
-      - --network
-      - none
-      - --cap-drop
-      - ALL
-      - --security-opt
-      - no-new-privileges:true
-      - --entrypoint
-      - xian-malachite
-      - --mount
-      - >-
-        type=bind,"source={{ xian_malachite_home | replace('"', '""') }}",target=/var/lib/xian/malachite,readonly
-      - "{{ xian_malachite_image }}"
-      - --config
-      - /var/lib/xian/malachite/node.json
-      - check-config
+    argv: "{{ xian_check_config + ['/var/lib/xian/malachite/node.json', 'check-config'] }}"
   register: xian_malachite_identity
   changed_when: false
   no_log: true
@@ -181,28 +166,16 @@
 - name: Obtain the GraphQL pin from the approved application's genesis encoder
   ansible.builtin.command:
     expand_argument_vars: false
-    argv:
-      - docker
-      - run
-      - --rm
-      - --network
-      - none
-      - --cap-drop
-      - ALL
-      - --security-opt
-      - no-new-privileges:true
-      - --entrypoint
-      - python
-      - --mount
-      - >-
-        type=bind,"source={{ xian_malachite_home | replace('"', '""') }}/app/config/genesis.json",target=/genesis.json,readonly
-      - "{{ xian_malachite_image }}"
-      - -c
-      - >-
-        from pathlib import Path;
-        from xian.node_setup import genesis_sha256;
-        from xian_runtime_types.encoding import loads_wire_json;
-        print(genesis_sha256(loads_wire_json(Path('/genesis.json').read_bytes())))
+    argv: "{{ xian_check_command + ['python'] + genesis_mount + [xian_malachite_image, '-c', genesis_code] }}"
+  vars:
+    genesis_mount: >-
+      {{ ['--volume', xian_malachite_home ~ '/app/config/genesis.json:/genesis.json:ro,z'] if xian_podman else
+         ['--mount', 'type=bind,"source=' ~ xian_malachite_home | replace('"', '""') ~ '/app/config/genesis.json",target=/genesis.json,readonly'] }}
+    genesis_code: >-
+      from pathlib import Path;
+      from xian.node_setup import genesis_sha256;
+      from xian_runtime_types.encoding import loads_wire_json;
+      print(genesis_sha256(loads_wire_json(Path('/genesis.json').read_bytes())))
   register: xian_malachite_canonical_genesis
   failed_when: >-
     xian_malachite_canonical_genesis.rc != 0 or

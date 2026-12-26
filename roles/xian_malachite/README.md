@@ -1,7 +1,7 @@
 # Malachite Runtime
 
 The deployment playbooks manage prepared Malachite homes on Linux hosts
-with Docker Compose. Run them from a controller with Cosign
+with Docker Compose by default or [rootless Podman](#rootless-podman). Run them from a controller with Cosign
 installed. Prepare each home with `xian node malachite prepare` and install it
 privately before deployment. The default integrated image runs as root.
 On standard Docker installations, install its home as root with mode 0700
@@ -33,6 +33,7 @@ Set these variables in the private inventory for each host.
 
 | Variable | Value |
 |---|---|
+| `xian_container_runtime` | `docker` by default, or `podman` for systemd user Quadlets. |
 | `xian_malachite_runtime` | `integrated` by default. Select `native` only with its matching prepared home and approved release. |
 | `xian_malachite_chain_id` | Chain ID from the agreed genesis |
 | `xian_malachite_genesis_sha256` | Trusted SHA-256 of the entire genesis file |
@@ -67,13 +68,40 @@ Use `playbooks/upgrade.yml` to roll out an approved configuration or digest and
 time, with a readiness check between hosts. Both operations verify the
 installed node's writable prepared-home mount before changing the service.
 Reapplying `deploy.yml` checks the same mount for an existing container.
-Use `playbooks/stop.yml` to retain the containers and their home binding while
-the services are stopped. Docker keeps intentionally stopped services down
-across daemon restarts. Protect the validator's private key, signing journal
+Use `playbooks/stop.yml` for a persistent stop. Docker retains stopped
+containers. Quadlet removes containers and preserves the approved binding
+in a separate record. Protect the validator's private key, signing journal
 and consensus WAL together. Keep the local validator journal in the mounted
 home, normally at `validator.key.signing.redb`. Deployment rejects a
 `signing_state` outside that volume, parent traversal, or symlinked journal
 paths. A journal in the container's writable layer would be lost on upgrade.
+
+## Rootless Podman
+
+[Bootstrap the host](../../docs/OPERATIONS.md#rootless-podman) before installing
+the prepared data. For either application runtime, install the home and its
+files as `xian-node`, with mode 0700 on the home and 0600 on private files.
+Use a direct absolute path such as `/srv/xian-node`, separate from the
+account home and `/opt/xian-malachite`. Use letters, digits, underscores,
+hyphens and internal dots in path components. The bind mount uses shared
+SELinux relabeling, so dedicate this directory to the node.
+
+The integrated image maps container root to `xian-node`. The native image
+maps UID and GID 10001 to that same host account. After verifying a **fresh
+native** home in step 3 below, run this initialization command from a
+directory accessible to `xian-node`, such as `/`. Set `IMAGE` to the verified
+digest reference and `NODE_HOME` to the installed path. Initialize only once.
+
+```bash
+sudo -u xian-node -H env XDG_RUNTIME_DIR="/run/user/$(id -u xian-node)" \
+  podman run --rm --pull=never --network none --read-only --cap-drop ALL \
+  --userns=keep-id:uid=10001,gid=10001 --user=10001:10001 \
+  --security-opt no-new-privileges:true \
+  --volume "$NODE_HOME:/var/lib/xian/malachite:rw,z" "$IMAGE" init
+```
+
+For offline maintenance use the same service account, user mapping and
+mount options for the selected image. Keep the node stopped during repairs.
 
 ## Python-free validator
 
@@ -86,8 +114,9 @@ local qualification image does not satisfy those checks.
 1. Prepare each home with `xian node malachite prepare --runtime native` and
    the reviewed genesis, transport keys, peers and signing configuration.
    Include `--metrics` for an explicit `validator`, `rpc` or `archive` profile.
-   Pin the emitted configuration digest and identities. Install the home
-   with UID and GID 10001, directory mode 0700 and private file mode 0600.
+   Pin the emitted configuration digest and identities. For Docker install the
+   home with UID and GID 10001, directory mode 0700 and private file mode
+   0600. For Podman follow [rootless ownership](#rootless-podman).
    The CLI stages `genesis.json` beside `node.json` and leaves `app/` absent.
    The application socket is `/var/lib/xian/malachite/app/replay.sock`.
 2. Set `xian_malachite_runtime: native` in inventory. Pin the approved
@@ -111,7 +140,8 @@ local qualification image does not satisfy those checks.
    `NODE_HOME` to its private home. Initialize once for a fresh chain or
    certified history replay. For a [certified state snapshot](#certified-state-snapshot)
    on a fresh non-signing replica, replace `init` with `init-snapshot` and
-   complete the restore before deploying.
+   complete the restore before deploying. Use the [Podman command](#rootless-podman)
+   for Quadlet hosts. For Docker use the following command.
 
    ```bash
    docker run --rm --pull never --network none --read-only --cap-drop ALL \
@@ -122,7 +152,7 @@ local qualification image does not satisfy those checks.
 
 5. Run `deploy.yml` from the controller. Deployment, restart and upgrade
    verify the application genesis copy and `app/replay-seed` against the
-   prepared genesis and require a private `app/xian/lmdb/data.mdb`. Compose
+   prepared genesis and require a private `app/xian/lmdb/data.mdb`. The service
    runs with a read-only container root and a writable home. Preserve the
    entire home across upgrades, including the WAL and signing journal.
 
@@ -289,7 +319,7 @@ height, archive hash and consensus certificates before restoring data.
   the directory, database, backups and controller clock. If the state is
   lost, independently confirm the latest trusted versions before restoring
   service. If a root threshold is compromised, stop in-band rotation and
-  reestablish trust independently. Direct Docker operations bypass this gate.
+  reestablish trust independently. Direct container operations bypass this gate.
 - When migrating from the previous flat approvals, keep the same SQLite
   state file to retain the release sequence floor. Replace the old pins and
   signature directory variables with the bootstrap root, root digest and
@@ -311,7 +341,7 @@ The playbook checks Chrony on validator hosts during `deploy`, `restart`, and
 clock error of at most 250 ms, including the remaining correction and the
 source's uncertainty. This keeps routine clock error well within the
 five-second future timestamp allowance in consensus. Deployment and rolling
-restart check the host before starting the container. Docker's automatic restart policy runs independently
+restart check the host before starting the container. Automatic service restart runs independently
 of the playbook, so monitor host synchronization while validators run.
 [Chrony tracking and clock error](https://chrony-project.org/doc/latest/chronyc.html#tracking).
 
@@ -332,7 +362,7 @@ and address histories require BDS on that node.
 ### Replica recovery
 
 Run recovery operations using the same approved image while the selected
-homes' Compose services are stopped. Use the same genesis on the source,
+homes' node services are stopped. Use the same genesis on the source,
 witness, and destination. Create the local `ARCHIVE_DIR` on each host before
 running the commands. Exchange the export's `height`, `block_hash`, `app_hash`,
 and `sha256` values through a separate trusted channel. Restore into a prepared
@@ -395,7 +425,7 @@ either restore path.
 #### Prune replica history
 
 Confirm that an independent archive serves the history being removed. Run
-the command with the replica's Compose service stopped. The container starts
+the command with the replica's node service stopped. The container starts
 the application to check the rooted evidence policy, then prunes eligible
 blocks and receipts and stops the application.
 

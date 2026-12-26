@@ -1,0 +1,75 @@
+[Unit]
+Description=Xian {{ item }}
+ConditionPathExists=!{{ xian_malachite_runtime_dir }}/stopped
+{% if item == 'node' and 'postgres' in xian_unit_images %}
+Requires=xian-postgres.service
+After=xian-postgres.service
+{% elif item in ['dashboard', 'graphql'] %}
+After=xian-node.service
+{% endif %}
+
+[Container]
+ContainerName=xian-{{ item }}
+Image={{ xian_unit_images[item] }}
+Pull=never
+LogDriver=journald
+StopTimeout={{ 60 if item == 'postgres' else 45 }}
+{% if item != 'postgres' %}
+Network=host
+NoNewPrivileges=true
+DropCapability=all
+{% endif %}
+{% if item == 'node' %}
+Volume={{ xian_malachite_home }}:/var/lib/xian/malachite:rw,z
+Label=io.xian.config-sha256={{ xian_malachite_config_sha256 }}
+Label=io.xian.runtime={{ xian_malachite_runtime }}
+{% if xian_malachite_profile is defined %}
+Label=io.xian.profile={{ xian_malachite_profile }}
+{% endif %}
+{% if xian_malachite_app_sha256 is defined %}
+Label=io.xian.app-sha256={{ xian_malachite_app_sha256 }}
+{% endif %}
+{% if xian_malachite_runtime == 'native' %}
+UserNS=keep-id:uid=10001,gid=10001
+User=10001:10001
+ReadOnly=true
+{% else %}
+Environment=XIAN_MATRICT_VERIFY_PROCESSES={{ 2 if xian_malachite_parallel_verification | default(true) | bool else 1 }}
+{% endif %}
+{% if 'postgres' in xian_unit_images %}
+Volume={{ xian_credentials_dir }}/xian_bds:/run/secrets/xian_bds:ro,z
+{% endif %}
+{% elif item == 'dashboard' %}
+ReadOnly=true
+Entrypoint=xian-dashboard
+Exec=--rpc-url http://127.0.0.1:26657 --host 127.0.0.1 --port 8080
+{% elif item == 'postgres' %}
+PublishPort=127.0.0.1:55432:5432
+Environment=POSTGRES_DB=xian POSTGRES_PASSWORD_FILE=/run/secrets/xian_admin POSTGRES_HOST_AUTH_METHOD=scram-sha-256
+Volume=xian-indexer-data:/var/lib/postgresql
+Volume={{ xian_malachite_runtime_dir }}/init-indexer.sql:/docker-entrypoint-initdb.d/10-xian.sql:ro
+{% for secret in ['xian_admin', 'xian_bds', 'xian_reader'] %}
+Volume={{ xian_credentials_dir }}/{{ secret }}:/run/secrets/{{ secret }}:ro,z
+{% endfor %}
+HealthCmd=PGPASSWORD="$$(cat /run/secrets/xian_bds)" psql -h 127.0.0.1 -U xian -d xian -X -w -c 'SELECT 1'
+HealthInterval=5s
+HealthTimeout=3s
+HealthRetries=20
+Notify=healthy
+{% elif item == 'graphql' %}
+ReadOnly=true
+Volume={{ xian_credentials_dir }}/xian_reader:/run/secrets/xian_reader:ro,z
+Environment=POSTGRAPHILE_HOST=127.0.0.1 POSTGRAPHILE_RPC_URL=http://127.0.0.1:26657 POSTGRAPHILE_REQUIRE_READY=1 GRAPHILE_ENV=production
+Environment=POSTGRAPHILE_GENESIS_SHA256={{ xian_malachite_canonical_genesis.stdout | trim }}
+Entrypoint=/bin/sh
+Exec=-ec 'password=$$(cat /run/secrets/xian_reader); export POSTGRAPHILE_CONNECTION="postgres://xian_graphql:$$password@127.0.0.1:55432/xian"; exec /usr/src/app/start-postgraphile.sh'
+{% endif %}
+
+[Service]
+Restart=always
+RestartSec=5
+TimeoutStartSec=150
+TimeoutStopSec=90
+
+[Install]
+WantedBy=default.target
