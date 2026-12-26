@@ -2,6 +2,7 @@
 
 import hashlib
 import json
+import os
 from pathlib import Path
 import subprocess
 import sys
@@ -161,6 +162,21 @@ class PeerRosterTest(unittest.TestCase):
         self.assertNotIn("relay", doc["peer_tls"]["peers"][-1])
         self.assertNotIn(peer(6)["peer_id"], self.config.read_text())
         self.assertEqual(self.config.stat().st_mode & 0o777, 0o600)
+
+    def test_new_file_keeps_the_owner_of_the_config_it_replaces(self):
+        # The native node runs as UID 10001 and reads files that root writes here.
+        # Only root may give a file away, any user may pick among the own groups.
+        shared = self.config.parent.stat().st_gid
+        group = next((g for g in os.getgroups() if g != shared), None)
+        if group is None:
+            self.skipTest("needs a second group")
+        os.chown(self.config, -1, group)
+        self.plan()
+        self.change("stage")
+        staged = self.config.with_name("node.peers.next.json").stat()
+        self.assertEqual((staged.st_gid, staged.st_mode & 0o777), (group, 0o600))
+        self.change("activate")
+        self.assertEqual(self.config.stat().st_gid, group)
 
     def test_reject_duplicate_and_unapproved_bindings(self):
         for key in ["ip", "peer_id", "pin"]:

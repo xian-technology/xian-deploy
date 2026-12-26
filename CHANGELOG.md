@@ -20,3 +20,6 @@ Earlier releases are on [GitHub](https://github.com/xian-technology/xian-deploy/
 - `upgrade.yml` and `deploy.yml` replace the node container when only the
   approved `node.json` or `xian.toml` changed. They reported success while the
   node kept running with its old configuration.
+- `peer-roster.yml` works on hosts with the native image. The new `node.json`
+  belonged to root, the node could not read it, and the playbook stopped at the
+  check of the candidate on every host.

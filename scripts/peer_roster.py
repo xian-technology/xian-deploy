@@ -217,9 +217,11 @@ def check_quorum(packet):
     )
 
 
-def publish(home, candidate):
+def publish(home, candidate, owner):
     with tempfile.NamedTemporaryFile(dir=home, delete=False) as pending:
         pending.write(candidate)
+        # Root stages this file, the native node reads it as another user.
+        os.fchown(pending.fileno(), owner.st_uid, owner.st_gid)
         pending.flush()
         os.fsync(pending.fileno())
     os.replace(pending.name, home / STAGED)
@@ -249,7 +251,7 @@ def locked_change(home, action, packet, directory):
     )
     require(sha(candidate) == packet["approved"], "approved roster digest mismatch")
     if action == "stage":
-        publish(home, candidate)
+        publish(home, candidate, current.stat())
     else:
         check_quorum(packet)
         require(staged.read_bytes() == candidate, "staged bytes changed")
