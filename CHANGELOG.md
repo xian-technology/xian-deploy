@@ -13,12 +13,17 @@ Earlier releases are on [GitHub](https://github.com/xian-technology/xian-deploy/
   inventory for another path. This setting also applies to peer witnesses
   and the validator clock check at startup.
 
+### Added
+
+- Run a node with rootless Podman and systemd Quadlets on fresh Debian 13 and
+  Ubuntu 26.04 hosts with `xian_container_runtime: podman`. Docker Compose stays
+  the default. See [Rootless Podman](docs/OPERATIONS.md#rootless-podman).
+
 ### Changed
 
 - `status.yml`, `health.yml` and `smoke.yml` say within seconds that a node does
   not answer. They waited as long as a start may take, almost four minutes.
 - `peer-roster.yml` shows why the node refused a new peer list.
-
 - `bootstrap.yml` stops before it changes a host that already has container
   packages of the distribution, such as `docker.io`, or another entry for
   Docker's package source. Remove them first.

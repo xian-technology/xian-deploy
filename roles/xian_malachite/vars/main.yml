@@ -49,4 +49,5 @@ xian_unit_target:
   runtime: "{{ xian_malachite_runtime }}"
   profile: "{{ xian_malachite_profile | default('') }}"
   services: "{{ xian_unit_services }}"
+xian_unit_record: {target: "{{ xian_unit_target }}", images: "{{ xian_unit_images }}"}
 xian_credentials_dir: "{{ xian_node_home ~ '/xian-credentials' if xian_podman else xian_malachite_runtime_dir ~ '/credentials' }}"

@@ -91,7 +91,8 @@ to service. Update older units with the rolling restart playbook.
 An approved start clears it. Retain the root-owned `/opt/xian-malachite/quadlet.json`
 record even while stopped. It binds the home, user, profile, service set,
 image digests and unit checksums. Investigate any drift before restoring
-the approved files. Engine changes and changes to the service set require
+the approved files. If a deploy, upgrade or restart ends halfway, run the same
+playbook again. `status.yml` reports the unfinished run until then. Engine changes and changes to the service set require
 a separately prepared deployment.
 
 ## Lifecycle

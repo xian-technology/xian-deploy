@@ -24,6 +24,15 @@
     saved: "{{ xian_quadlet_saved.content | b64decode | from_json }}"
   when: xian_quadlet_record.stat.exists
 
+# The record holds no checksums while a run replaces the units.
+- name: Require a finished installation for a status report
+  ansible.builtin.assert:
+    that: saved.checksums | length > 0
+    fail_msg: The last deploy, upgrade or restart did not finish. Run it again.
+  vars:
+    saved: "{{ xian_quadlet_saved.content | b64decode | from_json }}"
+  when: xian_quadlet_record.stat.exists and xian_malachite_action == 'status'
+
 - name: Verify the installed units before replacing or starting them
   ansible.builtin.stat:
     path: "{{ xian_quadlet_dir }}/xian-{{ item }}.container"
@@ -31,7 +40,7 @@
   loop: "{{ xian_unit_images.keys() | list }}"
   register: xian_unit_file
   failed_when: >-
-    (xian_unit_file.stat.checksum | default(none) != saved.checksums[item]
+    (saved.checksums | length > 0 and xian_unit_file.stat.checksum | default(none) != saved.checksums[item]
      if xian_quadlet_record.stat.exists else xian_unit_file.stat.exists)
   vars:
     saved: "{{ xian_quadlet_saved.content | b64decode | from_json }}"
@@ -57,7 +66,9 @@
   no_log: true
   register: xian_inspection
   failed_when: >-
-    xian_inspection.rc != 0 or container.ImageName != saved.images[item.item] or
+    xian_inspection.rc != 0 or
+    (container.ImageName != saved.images[item.item] and
+     (saved.checksums | length > 0 or xian_malachite_action in ['restart', 'status'])) or
     (item.item == 'node' and (mounts | length != 1 or mounts[0].Type != 'bind' or
      mounts[0].Destination != '/var/lib/xian/malachite' or not mounts[0].RW or
      mounts[0].Source != xian_malachite_home))
