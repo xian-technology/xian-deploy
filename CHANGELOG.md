@@ -35,6 +35,8 @@ Earlier releases are on [GitHub](https://github.com/xian-technology/xian-deploy/
   before `90-xian-hardening.conf`. The file is now `00-xian-hardening.conf`, the
   old one is removed. A setting that sshd refuses stops the playbook before the
   file is written.
+- A playbook run with the wrong `xian_container_runtime` names the runtime the
+  host was deployed with.
 - `bootstrap.yml` installs Docker and Compose from Docker's own package source on
   Ubuntu and Debian. It asked for a package that neither system offers and
   failed on every new host.

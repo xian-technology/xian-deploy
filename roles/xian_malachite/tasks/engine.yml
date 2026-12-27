@@ -8,7 +8,14 @@
     path: "{{ xian_malachite_runtime_dir }}/{{ 'docker-compose.yml' if xian_podman else 'quadlet.json' }}"
     get_checksum: false
   register: xian_other_runtime
-  failed_when: xian_other_runtime.stat.exists
+
+- name: Require the container runtime this host was deployed with
+  ansible.builtin.assert:
+    that: not xian_other_runtime.stat.exists
+    fail_msg: >-
+      This host was deployed with {{ 'docker' if xian_podman else 'podman' }}, but the
+      inventory sets xian_container_runtime to {{ xian_container_runtime }}.
+      Changing the runtime needs a fresh host.
 
 - name: Resolve the rootless engine and user manager
   ansible.builtin.include_tasks: rootless.yml

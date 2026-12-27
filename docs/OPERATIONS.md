@@ -92,8 +92,8 @@ An approved start clears it. Retain the root-owned `/opt/xian-malachite/quadlet.
 record even while stopped. It binds the home, user, profile, service set,
 image digests and unit checksums. Investigate any drift before restoring
 the approved files. If a deploy, upgrade or restart ends halfway, run the same
-playbook again. `status.yml` reports the unfinished run until then. Engine changes and changes to the service set require
-a separately prepared deployment.
+playbook again. `status.yml` reports the unfinished run until then. Engine
+changes and changes to the service set require a separately prepared deployment.
 
 ## Lifecycle
 
