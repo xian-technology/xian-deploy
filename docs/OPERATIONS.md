@@ -55,6 +55,9 @@ and cgroups v2. In your private inventory set `xian_container_runtime: podman`
 for that host. Keep this setting for every playbook. Never run two copies
 of a validator with the same signing identity.
 
+The host helpers need Python 3.14. Ubuntu 26.04 has a package for it, Debian 13 does
+not: install it there yourself and set `xian_malachite_profile_python` to its path.
+
 ```bash
 ansible-playbook -i "$INVENTORY" playbooks/bootstrap.yml
 ```
