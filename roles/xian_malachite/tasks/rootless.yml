@@ -2,6 +2,7 @@
 - name: Require literal paths safe for Quadlet, systemd and volume arguments
   ansible.builtin.assert:
     that:
+      - xian_malachite_profile_python is match(xian_safe_path)
       - xian_malachite_home is match(xian_safe_path)
       - xian_malachite_runtime_dir is match(xian_safe_path)
 

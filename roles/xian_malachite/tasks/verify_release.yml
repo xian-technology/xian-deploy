@@ -38,7 +38,7 @@
     cmd: >-
       read_prepared_home.py {{ xian_malachite_home | quote }}
       {{ xian_malachite_runtime | quote }} {{ xian_malachite_action | quote }}
-    executable: /usr/bin/python3
+    executable: "{{ xian_malachite_profile_python }}"
   register: xian_malachite_prepared_home
   changed_when: false
   no_log: true

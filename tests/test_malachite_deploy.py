@@ -107,6 +107,7 @@ class MalachiteDeployTest(PlaybookTestCase):
             "org.xian.consensus.engine": "malachite", "io.xian.release.manifest-sha": self.recipe,
         }})
         self.variables = {
+            "xian_malachite_profile_python": sys.executable,
             "xian_malachite_config_sha256": "f" * 64,
             "xian_malachite_action": "deploy",
             "xian_malachite_chain_id": "rehearsal",
@@ -195,7 +196,6 @@ class MalachiteDeployTest(PlaybookTestCase):
         self.variables.update(
             xian_malachite_runtime="native",
             xian_malachite_profile="archive",
-            xian_malachite_profile_python=sys.executable,
             xian_malachite_release_manifest=str(manifest["--manifest"]),
             xian_malachite_release_root=str(manifest["--root"]),
             xian_malachite_release_root_sha256=manifest["--root-sha256"],
@@ -266,6 +266,8 @@ class MalachiteDeployTest(PlaybookTestCase):
         self.assertPlayFailed(self.preflight(xian_container_runtime="auto"), "xian_container_runtime")
 
     def test_podman_refuses_unsafe_unit_paths_before_accessing_the_host(self):
+        # Use the role default. The local uv interpreter can live under a hidden directory.
+        del self.variables["xian_malachite_profile_python"]
         self.assertPlayFailed(self.preflight(xian_container_runtime="podman"), "xian_malachite_home")
 
     def test_docker_refuses_a_quadlet_installation(self):
@@ -542,7 +544,7 @@ class MalachiteDeployTest(PlaybookTestCase):
         node.write_text(json.dumps(prepared))
         app = self.home / "app/config/xian.toml"
         settings = 'metrics_enabled=true\nmetrics_host="10.0.0.2"\n'
-        options = dict(xian_malachite_profile=name, xian_malachite_profile_python=sys.executable)
+        options = {"xian_malachite_profile": name}
         if name == "indexer":
             options["xian_malachite_postgres_image"] = "postgres:18.7@sha256:" + "3" * 64
             settings += (

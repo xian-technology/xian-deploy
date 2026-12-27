@@ -6,6 +6,13 @@ Earlier releases are on [GitHub](https://github.com/xian-technology/xian-deploy/
 
 ## Unreleased
 
+### Breaking
+
+- Use Python 3.14 on the Ansible controller and managed hosts. Host helpers
+  default to `/usr/bin/python3.14`. Set `xian_malachite_profile_python` in
+  inventory for another path. This setting also applies to peer witnesses
+  and the validator clock check at startup.
+
 ### Changed
 
 - `status.yml`, `health.yml` and `smoke.yml` say within seconds that a node does

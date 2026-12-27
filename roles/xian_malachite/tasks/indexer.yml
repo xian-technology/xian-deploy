@@ -11,7 +11,7 @@
     expand_argument_vars: false
     argv: >-
       {{ (xian_user_command if xian_podman else []) +
-         ['/usr/bin/python3', '-c', lookup('ansible.builtin.file', role_path ~ '/files/indexer_credentials.py'),
+         [xian_malachite_profile_python, '-c', lookup('ansible.builtin.file', role_path ~ '/files/indexer_credentials.py'),
           xian_credentials_dir, 'deploy' if xian_malachite_action == 'deploy' and not installed else 'verify'] }}
   register: xian_malachite_credentials
   changed_when: xian_malachite_credentials.stdout | trim == 'created'

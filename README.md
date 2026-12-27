@@ -34,8 +34,11 @@ set `xian_container_runtime: podman` in the private inventory before
 
 ## Quick Start
 
-You need Ansible on a controller, [Ubuntu or Debian hosts](docs/OPERATIONS.md#docker)
-and a prepared home for each node.
+Run Ansible under Python 3.14 on the controller. Prepare a home for each
+node and install Python 3.14 on the [Ubuntu or Debian hosts](docs/OPERATIONS.md#docker).
+The host helpers use `/usr/bin/python3.14`. For another installation, set
+`xian_malachite_profile_python` to its absolute path in the inventory.
+Keep the distribution's system Python in place for Ansible modules.
 Follow the [runtime guide](roles/xian_malachite/README.md) to:
 
 1. prepare each node home and install it privately

@@ -23,5 +23,5 @@
       {{ xian_malachite_app_sha256 | default('-') | quote }}
       {{ xian_malachite_runtime_dir | default('/opt/xian-malachite') | quote }}
       {{ xian_malachite_runtime | quote }}
-    executable: "{{ xian_malachite_profile_python | default('/usr/bin/python3') }}"
+    executable: "{{ xian_malachite_profile_python }}"
   changed_when: false

@@ -44,6 +44,7 @@ class QuadletTest(PlaybookTestCase):
     def test_require_qualified_images_and_literal_unit_labels_before_host_access(self):
         for options, guard in [
             ({"xian_malachite_image": "node@sha256:" + "1" * 64}, "fully qualified"),
+            ({"xian_malachite_profile_python": "/usr/bin/python3.14\nExec=unexpected"}, "xian_malachite_profile_python"),
             ({"xian_malachite_app_sha256": "bad\nExec=unexpected"}, "xian_malachite_app_sha256"),
         ]:
             result = run_play(self.workdir, variables={**self.variables, **options}, tasks=[
@@ -64,14 +65,19 @@ class QuadletTest(PlaybookTestCase):
         return {file.stem: file.read_text() for file in self.workdir.glob("*.container")}
 
     def test_clock_check_runs_before_each_validator_start(self):
-        for runtime in ("native", "integrated"):
+        for runtime, options in [
+            ("native", {}),
+            ("integrated", {"xian_malachite_profile_python": "/opt/python/bin/python3.14"}),
+        ]:
             units = self.render(
+                **options,
                 xian_malachite_runtime=runtime,
                 xian_malachite_validator_address="a" * 40,
                 xian_malachite_dashboard=runtime == "integrated",
             )
             service = units["node"].split("[Service]")[1].split("[Install]")[0]
-            self.assertIn(f"ExecStartPre=/usr/bin/env PATH=/usr/bin:/bin /usr/bin/python3 -I {self.workdir}/check_clock.py",
+            python = options.get("xian_malachite_profile_python", "/usr/bin/python3.14")
+            self.assertIn(f"ExecStartPre=/usr/bin/env PATH=/usr/bin:/bin {python} -I {self.workdir}/check_clock.py",
                           service.splitlines())
             self.assertIn("Restart=always", service.splitlines())
             self.assertIn("RestartSec=5", service.splitlines())

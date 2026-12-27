@@ -1,3 +1,5 @@
+export UV_PYTHON := 3.14
+
 ANSIBLE ?= uvx --from ansible-core ansible-playbook
 ANSIBLE_INVENTORY_CMD ?= uvx --from ansible-core ansible-inventory
 ANSIBLE_LINT ?= uvx --from ansible-lint ansible-lint --profile min

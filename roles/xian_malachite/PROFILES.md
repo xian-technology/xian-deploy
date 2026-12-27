@@ -35,9 +35,11 @@ separate. Both runtimes check signer role, retention and RPC readiness.
    address to match the inventory. This example uses a private address.
 3. Review both configuration files. Pin their SHA-256 digests in inventory
    as `xian_malachite_config_sha256` for `node.json` and
-   `xian_malachite_app_sha256` for `app/config/xian.toml`. The profile
-   checker needs Python 3.11 or newer on the host. Set
-   `xian_malachite_profile_python` if it is outside `/usr/bin/python3`.
+   `xian_malachite_app_sha256` for `app/config/xian.toml`. Install Python
+   3.14 on each host. The profile, clock, peer and indexer checks use
+   `/usr/bin/python3.14`. Set `xian_malachite_profile_python` to the
+   absolute interpreter path if it differs. For rootless validators,
+   ensure the service account can execute it at startup.
 4. Restrict ports 26660 and 9108 to a private monitoring network. Configure
    Prometheus to scrape both `/metrics` endpoints. Use the signed monitoring
    assets from the corresponding stack release.

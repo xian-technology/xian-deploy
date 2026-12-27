@@ -45,7 +45,7 @@
     - name: Stage peer changes beside the live file without replacing it
       ansible.builtin.command:
         expand_argument_vars: false
-        argv: [/usr/bin/python3, -c, "{{ peer_tool }}", stage, --home, "{{ xian_malachite_home }}"]
+        argv: ["{{ xian_malachite_profile_python }}", -c, "{{ peer_tool }}", stage, --home, "{{ xian_malachite_home }}"]
         stdin: "{{ peer_plan | to_json }}"
       changed_when: true
 
@@ -96,7 +96,7 @@
     - name: Require independent live voting quorum and atomically install reviewed config
       ansible.builtin.command:
         expand_argument_vars: false
-        argv: [/usr/bin/python3, -c, "{{ peer_tool }}", activate, --home, "{{ xian_malachite_home }}"]
+        argv: ["{{ xian_malachite_profile_python }}", -c, "{{ peer_tool }}", activate, --home, "{{ xian_malachite_home }}"]
         stdin: "{{ peer_plan | combine(observations) | to_json }}"
       vars:
         observations:

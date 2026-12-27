@@ -22,7 +22,7 @@
 - name: Confirm the validator host clock is synchronized to UTC
   ansible.builtin.script:
     cmd: check_clock.py
-    executable: /usr/bin/python3
+    executable: "{{ xian_malachite_profile_python }}"
   register: xian_malachite_clock
   changed_when: false
   until: xian_malachite_clock.rc | default(1) == 0

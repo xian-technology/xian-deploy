@@ -1,4 +1,5 @@
 ---
+xian_malachite_profile_python: "{{ xian_default_python }}"
 xian_malachite_runtime: integrated
 xian_container_runtime: docker
 xian_malachite_runtime_dir: /opt/xian-malachite
