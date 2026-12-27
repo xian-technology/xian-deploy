@@ -2,7 +2,6 @@
 Description=Xian {{ item }}
 ConditionPathExists=!{{ xian_malachite_runtime_dir }}/stopped
 {% if item == 'node' and 'postgres' in xian_unit_images %}
-Requires=xian-postgres.service
 After=xian-postgres.service
 {% elif item in ['dashboard', 'graphql'] %}
 After=xian-node.service
@@ -55,7 +54,6 @@ HealthCmd=PGPASSWORD="$$(cat /run/secrets/xian_bds)" psql -h 127.0.0.1 -U xian -
 HealthInterval=5s
 HealthTimeout=3s
 HealthRetries=20
-Notify=healthy
 {% elif item == 'graphql' %}
 ReadOnly=true
 Volume={{ xian_credentials_dir }}/xian_reader:/run/secrets/xian_reader:ro,z

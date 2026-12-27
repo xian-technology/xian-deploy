@@ -109,8 +109,11 @@ class QuadletTest(PlaybookTestCase):
             xian_malachite_canonical_genesis={"stdout": "e" * 64},
         )
         self.assertEqual(set(units), {"node", "dashboard", "postgres", "graphql"})
-        self.assertIn("Requires=xian-postgres.service", units["node"])
-        self.assertIn("Notify=healthy", units["postgres"])
+        # The node stops before its database, but never waits for it: the index follower reconnects. systemd would
+        # leave the node down after a slow database start, and end a long crash recovery at the start timeout.
+        self.assertIn("After=xian-postgres.service", units["node"])
+        self.assertNotIn("Requires=", units["node"])
+        self.assertNotIn("Notify=", units["postgres"])
         self.assertIn("PublishPort=127.0.0.1:55432:5432", units["postgres"])
         self.assertIn("Image=" + POSTGRES, units["postgres"])
         self.assertIn("Image=" + GRAPHQL, units["graphql"])
