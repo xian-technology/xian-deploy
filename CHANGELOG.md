@@ -30,6 +30,11 @@ Earlier releases are on [GitHub](https://github.com/xian-technology/xian-deploy/
 
 ### Fixed
 
+- `xian_host_hardening_manage_ssh` turns password logins off on cloud images too.
+  sshd keeps the first value it reads, and `50-cloud-init.conf` of the image came
+  before `90-xian-hardening.conf`. The file is now `00-xian-hardening.conf`, the
+  old one is removed. A setting that sshd refuses stops the playbook before the
+  file is written.
 - `bootstrap.yml` installs Docker and Compose from Docker's own package source on
   Ubuntu and Debian. It asked for a package that neither system offers and
   failed on every new host.

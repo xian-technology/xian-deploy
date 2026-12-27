@@ -39,15 +39,24 @@
 
     - name: Write sshd hardening drop-in
       ansible.builtin.copy:
-        dest: /etc/ssh/sshd_config.d/90-xian-hardening.conf
+        # sshd keeps the first value it reads. Cloud images allow passwords in 50-cloud-init.conf.
+        dest: /etc/ssh/sshd_config.d/00-xian-hardening.conf
         owner: root
         group: root
         mode: "0644"
+        validate: /usr/sbin/sshd -t -f %s
         content: |
           # Managed by xian-deploy. Override xian_host_hardening_ssh_settings in inventory.
           {% for setting in xian_host_hardening_ssh_settings | dict2items | sort(attribute='key') %}
           {{ setting.key }} {{ setting.value }}
           {% endfor %}
+      notify: Restart ssh
+      when: xian_host_hardening_manage_ssh | bool
+
+    - name: Remove the drop-in of earlier versions
+      ansible.builtin.file:
+        path: /etc/ssh/sshd_config.d/90-xian-hardening.conf
+        state: absent
       notify: Restart ssh
       when: xian_host_hardening_manage_ssh | bool
 
