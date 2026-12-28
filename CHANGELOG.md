@@ -6,6 +6,8 @@ Earlier releases are on [GitHub](https://github.com/xian-technology/xian-deploy/
 
 ## Unreleased
 
+## 0.3.0 - 2026-12-28
+
 ### Breaking
 
 - Use Python 3.14 on the Ansible controller and managed hosts. Host helpers
