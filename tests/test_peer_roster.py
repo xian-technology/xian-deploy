@@ -69,6 +69,24 @@ def witness(i):
 
 
 class PeerRosterPlaybookTest(PlaybookTestCase):
+    def test_witness_requires_one_connection_per_reported_peer(self):
+        observe = runpy.run_path(str(SCRIPT))["observe"]
+        connection = {"node_info": {"id": peer(2)["peer_id"]}}
+        data = {
+            "ready": {"height": 100},
+            "status": witness(1)["status"],
+            "validators?per_page=100": voting_set(),
+            "net_info": {"n_peers": "1", "peers": [connection]},
+        }
+        with patch.dict(observe.__globals__, rpc=data.__getitem__):
+            self.assertEqual(observe()["connected"], [peer(2)["peer_id"]])
+            data["net_info"]["n_peers"] = "2"
+            with self.assertRaisesRegex(ValueError, "peer count"):
+                observe()
+            data["net_info"]["peers"].append(connection)
+            with self.assertRaisesRegex(ValueError, "duplicate"):
+                observe()
+
     def test_witness_cannot_report_success_with_an_rpc_error(self):
         with patch("http.client.HTTPConnection") as connection:
             rpc = runpy.run_path(str(SCRIPT))["rpc"]
@@ -200,9 +218,9 @@ class PeerRosterTest(unittest.TestCase):
             "roster": self.roster,
         }
 
-    def invoke(self, *args, error=None):
+    def invoke(self, *args, error=None, python_options=()):
         p = subprocess.run(
-            [sys.executable, str(SCRIPT), *map(str, args)],
+            [sys.executable, *python_options, str(SCRIPT), *map(str, args)],
             text=True,
             capture_output=True,
             input=json.dumps(self.packet),
@@ -214,7 +232,7 @@ class PeerRosterTest(unittest.TestCase):
         self.assertEqual(p.returncode, 0, p.stderr)
         return json.loads(p.stdout)
 
-    def plan(self, error=None):
+    def plan(self, error=None, **options):
         self.doc.write_text(json.dumps(self.roster))
         return self.invoke(
             "plan",
@@ -229,6 +247,7 @@ class PeerRosterTest(unittest.TestCase):
             "--output",
             self.candidate,
             error=error,
+            **options,
         )
 
     def change(self, action, error=None):
@@ -260,6 +279,50 @@ class PeerRosterTest(unittest.TestCase):
         self.assertNotIn("relay", doc["peer_tls"]["peers"][-1])
         self.assertNotIn(peer(6)["peer_id"], self.config.read_text())
         self.assertEqual(self.config.stat().st_mode & 0o777, 0o600)
+
+    def test_short_write_leaves_the_plan_retryable_and_never_clobbers_a_review(self):
+        # Restrict only the child process that writes the plan.
+        limited = (
+            "import resource, runpy, sys; "
+            "resource.setrlimit(resource.RLIMIT_FSIZE, (64, 64)); "
+            "sys.argv.pop(0); runpy.run_path(sys.argv[0], run_name='__main__')"
+        )
+        self.plan("File too large", python_options=["-c", limited])
+        self.assertFalse(self.candidate.exists())
+        approved = self.plan()["approved"]
+        self.roster[-1]["relay"] = False
+        self.plan("File exists")
+        self.assertEqual(digest(self.candidate), approved)
+        self.assertEqual(digest(self.config), self.old)
+
+    def test_failed_stage_keeps_previous_review_and_cleans_temporary_files(self):
+        self.plan()
+        self.change("stage")
+        staged = self.home / "node.peers.next.json"
+        before = set(self.home.iterdir())
+        change = runpy.run_path(str(SCRIPT))["change"]
+        with patch("os.replace", side_effect=OSError("storage full")):
+            with self.assertRaisesRegex(OSError, "storage full"):
+                change(self.home, "stage", self.packet)
+        self.assertEqual(set(self.home.iterdir()), before)
+        self.assertEqual(digest(staged), digest(self.candidate))
+        self.assertEqual(digest(self.config), self.old)
+
+    def test_plan_rejects_duplicate_configuration_keys(self):
+        self.config.write_text('{"network_key":"other.key",' + self.config.read_text()[1:])
+        self.plan("duplicate")
+        self.assertFalse(self.candidate.exists())
+
+    def test_only_a_list_of_distinct_peer_ids_can_attest_connectivity(self):
+        self.plan()
+        self.change("stage")
+        observer = self.packet["witnesses"][0]
+        peers = observer["connected"]
+        for malformed in (",".join(peers), [*peers, ""], [*peers, 1], [*peers, peers[-1]]):
+            with self.subTest(malformed=malformed):
+                observer["connected"] = malformed
+                self.change("activate", "connected")
+        self.assertEqual(digest(self.config), self.old)
 
     def test_new_file_keeps_the_owner_of_the_config_it_replaces(self):
         # The native node runs as UID 10001 and reads files that root writes here.

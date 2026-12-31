@@ -25,6 +25,15 @@ def require(condition, message):
         raise ValueError(message)
 
 
+def parse(raw):
+    def fields(pairs):
+        obj = dict(pairs)
+        require(len(obj) == len(pairs), "duplicate JSON key")
+        return obj
+
+    return json.loads(raw, object_pairs_hook=fields)
+
+
 def unique(rows, key):
     result = {row[key]: row for row in rows}
     require(len(result) == len(rows), f"duplicate {key}")
@@ -83,17 +92,14 @@ def sha(data):
 
 def plan(args):
     raw = args.config.read_bytes()
-    current = json.loads(raw)
+    current = parse(raw)
     candidate = render(
-        current, json.loads(args.roster.read_bytes()), args.peer_id, args.pin
+        current, parse(args.roster.read_bytes()), args.peer_id, args.pin
     )
     previous = unique(current["peer_tls"]["peers"], "peer_id")
     desired = unique(json.loads(candidate)["peer_tls"]["peers"], "peer_id")
     retained = previous.keys() & desired.keys()
-    with os.fdopen(
-        os.open(args.output, os.O_EXCL | os.O_WRONLY | os.O_CREAT, 0o600), "wb"
-    ) as stream:
-        stream.write(candidate)
+    publish(args.output, candidate)
     return {
         "previous": sha(raw),
         "approved": sha(candidate),
@@ -170,6 +176,16 @@ def check_status(packet, witness, head, power):
     )
 
 
+def connections(ids):
+    require(
+        isinstance(ids, list) and all(isinstance(item, str) and item for item in ids),
+        "expected connected peer IDs",
+    )
+    result = set(ids)
+    require(len(result) == len(ids), "duplicate connected peer")
+    return result
+
+
 def check_trust(packet, witness, peers):
     peer = witness["peer"]
     require(witness["genesis"] == packet["genesis"], "different genesis")
@@ -181,6 +197,7 @@ def check_trust(packet, witness, peers):
         "witness differs from roster",
     )
     trusted = unique(witness["trusted"], "peer_id")
+    connected = connections(witness["connected"])
     for other in packet["witnesses"]:
         remote = other["peer"]
         if remote != peer:
@@ -189,7 +206,7 @@ def check_trust(packet, witness, peers):
                 "quorum peers lack reciprocal trust",
             )
             require(
-                remote["peer_id"] in witness["connected"],
+                remote["peer_id"] in connected,
                 "quorum peers are not connected",
             )
 
@@ -217,14 +234,21 @@ def check_quorum(packet):
     )
 
 
-def publish(home, candidate, owner):
-    with tempfile.NamedTemporaryFile(dir=home, delete=False) as pending:
-        pending.write(candidate)
-        # Root stages this file, the native node reads it as another user.
-        os.fchown(pending.fileno(), owner.st_uid, owner.st_gid)
-        pending.flush()
-        os.fsync(pending.fileno())
-    os.replace(pending.name, home / STAGED)
+def publish(destination, candidate, owner=None):
+    with tempfile.TemporaryDirectory(dir=destination.parent) as directory:
+        staged = Path(directory) / destination.name
+        handle = os.open(staged, os.O_EXCL | os.O_WRONLY | os.O_CREAT, 0o600)
+        with os.fdopen(handle, "wb") as stream:
+            stream.write(candidate)
+            if owner is not None:
+                # The node reads a root-staged file under its own account.
+                os.fchown(stream.fileno(), owner.st_uid, owner.st_gid)
+            stream.flush()
+            os.fsync(stream.fileno())
+        if owner is None:
+            os.link(staged, destination)  # Never replace an existing review.
+        else:
+            os.replace(staged, destination)
 
 
 def change(home, action, packet):
@@ -247,11 +271,11 @@ def locked_change(home, action, packet, directory):
     raw = current.read_bytes()
     require(sha(raw) == packet["previous"], "previous config digest mismatch")
     candidate = render(
-        json.loads(raw), packet["roster"], packet["peer_id"], packet["pin"]
+        parse(raw), packet["roster"], packet["peer_id"], packet["pin"]
     )
     require(sha(candidate) == packet["approved"], "approved roster digest mismatch")
     if action == "stage":
-        publish(home, candidate, current.stat())
+        publish(staged, candidate, current.stat())
     else:
         check_quorum(packet)
         require(staged.read_bytes() == candidate, "staged bytes changed")
@@ -266,7 +290,7 @@ def rpc(method):
         connection.request("GET", "/" + method)
         response = connection.getresponse()
         require(response.status == 200, "witness RPC unavailable")
-        reply = json.load(response)
+        reply = parse(response.read())
         require("error" not in reply, "witness RPC reported an error")
         return reply["result"]
     finally:
@@ -275,12 +299,15 @@ def rpc(method):
 
 def observe():
     # Keep RPC reads on the validator's loopback in a single delegated task.
-    return {
+    observation = {
         "ready": rpc("ready")["height"],
         "status": rpc("status"),
         "validators": rpc("validators?per_page=100"),
-        "connected": [peer["node_info"]["id"] for peer in rpc("net_info")["peers"]],
     }
+    network = rpc("net_info")
+    ids = [peer["node_info"]["id"] for peer in network["peers"]]
+    require(network["n_peers"] == str(len(connections(ids))), "inconsistent peer count")
+    return dict(observation, connected=ids)
 
 
 def main():
@@ -301,7 +328,7 @@ def main():
         elif args.action == "observe":
             report = observe()
         else:
-            report = change(args.home, args.action, json.load(sys.stdin))
+            report = change(args.home, args.action, parse(sys.stdin.read()))
     except (OSError, ValueError, TypeError, KeyError) as error:
         parser.error(str(error))
     print(json.dumps(report, indent=2))
