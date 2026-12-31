@@ -10,14 +10,15 @@ GENESIS = Path("app/config/genesis.json")
 NATIVE_GENESIS = Path("genesis.json")
 SEED = Path("app/replay-seed")
 DATA = Path("app/xian/lmdb/data.mdb")
-NATIVE_PATHS = (NATIVE_GENESIS, SEED, DATA, Path("app/replay.sock"))
+NATIVE_PATHS = (NATIVE_GENESIS, SEED, Path("app/replay.sock"))
 CONFIG = Path("node.json")
 PERSISTENT_PATHS = (
     CONFIG,
     Path("peer-tls.key"),
     GENESIS,
     Path("app/config/xian.toml"),
-    Path("app/xian"),
+    DATA,
+    DATA.with_name("lock.mdb"),
     Path("consensus/chain.redb"),
     Path("consensus/consensus.wal"),
 )

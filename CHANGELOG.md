@@ -8,6 +8,9 @@ Earlier releases are on [GitHub](https://github.com/xian-technology/xian-deploy/
 
 ### Fixed
 
+- Prepared-home checks reject symlinks to the LMDB data and lock files in
+  both runtimes. Restarts and upgrades also reject a symlink in place of
+  the private indexer credential directory.
 - Peer changes wait for a new block beyond both pre-restart observations
   and a fresh precommit on active validators. RPC errors prevent activation
   even when the response also includes a result.

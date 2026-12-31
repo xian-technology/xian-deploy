@@ -8,7 +8,8 @@ On standard Docker installations, install its home as root with mode 0700
 and keep the key files at 0600. The [Python-free validator](#python-free-validator)
 uses a separate layout and UID.
 Keep `node.json`, `app/config`, the genesis and application configuration
-files, `app/xian`, and the consensus store and WAL directly inside the
+files, `app/xian/lmdb` (including `data.mdb` and `lock.mdb`), and the
+consensus store and WAL directly inside the
 prepared home. The deployment check rejects symlinks on these paths because
 the container can resolve them differently from the host.
 

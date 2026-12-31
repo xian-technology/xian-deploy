@@ -82,17 +82,24 @@ class NativeHomeTests(PlaybookTestCase):
         with self.assertRaises(ValueError):
             check("validator")
 
-    def test_native_paths_must_be_direct(self):
-        for file in (self.genesis, self.seed, self.data, self.data.parent):
-            with self.subTest(file=file):
-                target = file.rename(self.workdir / "linked")
-                file.symlink_to(target)
-                try:
-                    with self.assertRaisesRegex(ValueError, "symlink"):
-                        read_home(self.workdir, "native")
-                finally:
-                    file.unlink()
-                    target.rename(file)
+    def test_store_paths_must_be_direct_in_both_runtimes(self):
+        lock = self.data.with_name("lock.mdb")
+        lock.touch()
+        for runtime in ("integrated", "native"):
+            paths = [self.data, lock, self.data.parent]
+            if runtime == "native":
+                paths.extend([self.genesis, self.seed])
+            for file in paths:
+                with self.subTest(file=file, runtime=runtime):
+                    target = file.rename(self.workdir / "linked")
+                    file.symlink_to(target)
+                    try:
+                        with self.assertRaisesRegex(ValueError, "symlink"):
+                            read_home(self.workdir, runtime)
+                    finally:
+                        file.unlink()
+                        target.rename(file)
+            self.assertEqual(read_home(self.workdir, runtime)["genesis_sha256"], self.pin)
 
 
 @requires_ansible

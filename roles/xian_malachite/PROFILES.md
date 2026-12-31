@@ -92,6 +92,8 @@ With Docker, the first deployment creates a root-owned `credentials/`
 directory in the runtime and a persistent `indexer-data` volume. With
 rootless Podman, `xian-node` owns `~/xian-credentials/` and the
 `xian-indexer-data` volume. Keep the credential directory at mode 0700.
+Use a direct directory. Deploy, restart and upgrade reject symbolic links
+to the directory or any of the three credential files.
 Its individual files are mounted read-only and readable
 by the container users. Back up the entire directory privately with the
 database. Never copy individual credentials to a shared directory or put them

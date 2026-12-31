@@ -8,7 +8,7 @@ import unittest
 
 sys.path.insert(0, str(Path(__file__).absolute().parents[1] / "roles/xian_malachite/files"))
 from check_profile import check_profile
-from indexer_credentials import prepare_credentials
+from indexer_credentials import prepare_credentials, verify_credentials
 
 
 class ProfileTests(unittest.TestCase):
@@ -109,3 +109,5 @@ class ProfileTests(unittest.TestCase):
         link.symlink_to(target)
         with self.assertRaises(ValueError):
             prepare_credentials(link)
+        with self.assertRaises(ValueError):
+            verify_credentials(link)

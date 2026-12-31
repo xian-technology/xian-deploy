@@ -4,6 +4,7 @@ import os
 from pathlib import Path
 import re
 import secrets
+import stat
 import sys
 import tempfile
 
@@ -11,9 +12,7 @@ NAMES = ("xian_admin", "xian_bds", "xian_reader")
 
 
 def prepare_credentials(directory):
-    if directory.is_symlink():
-        raise ValueError("credential directory cannot be a symlink")
-    if directory.exists():
+    if directory.exists() or directory.is_symlink():
         verify_credentials(directory)
         return False
 
@@ -29,7 +28,9 @@ def prepare_credentials(directory):
 
 
 def verify_credentials(directory):
-    metadata = directory.stat()
+    metadata = directory.lstat()
+    if not stat.S_ISDIR(metadata.st_mode):
+        raise ValueError("expected a direct credential directory")
     if metadata.st_uid != os.geteuid() or metadata.st_mode & 0o777 != 0o700:
         raise ValueError("expected private credential directory")
     for name in NAMES:

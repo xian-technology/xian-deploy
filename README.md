@@ -88,7 +88,9 @@ initialization step before `deploy.yml`.
 - **Deploy the reviewed digest.** The image pin and the release manifest hash
   belong in the private controller inventory.
 - **Identities are prepared separately.** Preserve validator keys, signing
-  journals and consensus WALs together.
+  journals and consensus WALs together. Keep the LMDB directory, data and
+  lock files directly inside the prepared home. For an indexer, restore
+  the complete credential directory in place. Symlinks fail verification.
 - **Private by default.** Bind the peer transport to a private interface. Expose
   RPC through an explicitly configured proxy when remote access is needed.
 - **Recovery is its own operation.** Restoring a certified snapshot or replaying
