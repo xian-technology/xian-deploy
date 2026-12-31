@@ -618,6 +618,19 @@ class MalachiteDeployTest(PlaybookTestCase):
         self.assertPlayFailed(self.installed_target(action="upgrade", profile="indexer",
                                                     xian_malachite_profile="validator"), "io.xian.profile")
 
+    def test_an_archive_requires_a_real_first_block(self):
+        tasks = load_yaml(REPO_ROOT / "roles/xian_malachite/tasks/health_profile.yml")
+        task = next(item for item in tasks if item.get("when") == "xian_malachite_profile == 'archive'")
+        [condition] = task["ansible.builtin.assert"]["that"]
+        checks = []
+        for value, accepted in [("1", True), (1, True), (2, False), (True, False), (1.9, False), ("1e0", False)]:
+            sync = {"earliest_block_height": value}
+            checks.append({
+                "vars": {"xian_malachite_status": {"json": {"result": {"sync_info": sync}}}},
+                "ansible.builtin.assert": {"that": [condition if accepted else f"not ({condition})"]},
+            })
+        self.assertPlaySucceeded(run_play(self.workdir, tasks=checks, variables={}))
+
     def test_profile_health_checks_status_before_advancing_an_upgrade(self):
         task = next(
             item for item in load_yaml(REPO_ROOT / "roles/xian_malachite/tasks/main.yml")

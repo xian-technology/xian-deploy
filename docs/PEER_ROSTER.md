@@ -79,9 +79,11 @@ checks are observations during maintenance, not a reservation of quorum.
 
 Immediately before installation the tool rechecks the previous digest and
 the exact staged bytes. It atomically replaces only `node.json`, then uses the
-standard release, clock, mount and restart checks. It waits for new committed
-progress, unchanged validator identity and resumed precommits for an active
-validator. Confirm the new connections in `/net_info` and compare the head
+standard release, clock, mount and restart checks. It waits for the same peer
+and validator identity to report a height beyond both the readiness and
+status readings taken before activation. An active validator must also report
+a newer precommit than the one observed before restart. Confirm the new
+connections in `/net_info` and compare the head
 with trusted operators. Move the reviewed digest to
 `xian_malachite_config_sha256` in that host's inventory and remove its
 temporary rollout variables before selecting the next target.

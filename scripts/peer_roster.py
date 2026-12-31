@@ -266,7 +266,9 @@ def rpc(method):
         connection.request("GET", "/" + method)
         response = connection.getresponse()
         require(response.status == 200, "witness RPC unavailable")
-        return json.load(response)["result"]
+        reply = json.load(response)
+        require("error" not in reply, "witness RPC reported an error")
+        return reply["result"]
     finally:
         connection.close()
 

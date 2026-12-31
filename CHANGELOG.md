@@ -8,6 +8,11 @@ Earlier releases are on [GitHub](https://github.com/xian-technology/xian-deploy/
 
 ### Fixed
 
+- Peer changes wait for a new block beyond both pre-restart observations
+  and a fresh precommit on active validators. RPC errors prevent activation
+  even when the response also includes a result.
+- Archive health requires a first retained height of exactly 1. Boolean
+  and fractional heights no longer pass as 1.
 - Health checks and rolling operations wait for readiness and the optional
   indexer to reach the committed height reported by the node's status check.
   Malformed heights, ambiguous sync flags, RPC errors and inconsistent

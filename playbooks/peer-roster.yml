@@ -76,6 +76,7 @@
         use_proxy: false
         follow_redirects: none
       register: peer_target_ready
+      failed_when: peer_target_ready.status | default(0) != 200 or peer_target_ready.json.error is defined
 
     - name: Bind readiness to the target chain and peer
       ansible.builtin.uri:
@@ -84,6 +85,7 @@
         use_proxy: false
         follow_redirects: none
       register: peer_target_status
+      failed_when: peer_target_status.status | default(0) != 200 or peer_target_status.json.error is defined
 
     - name: Read current target voting power for the next height
       ansible.builtin.uri:
@@ -92,6 +94,7 @@
         use_proxy: false
         follow_redirects: none
       register: peer_validators
+      failed_when: peer_validators.status | default(0) != 200 or peer_validators.json.error is defined
 
     - name: Require independent live voting quorum and atomically install reviewed config
       ansible.builtin.command:
@@ -121,9 +124,24 @@
       register: peer_result
       retries: 45
       delay: 2
+      vars:
+        peer_before: "{{ peer_target_status.json.result }}"
+        peer_after: "{{ peer_result.json.result }}"
+        # A block may commit between the readiness and status reads.
+        peer_previous_height: >-
+          {{ [peer_target_ready.json.result.height | int, peer_before.sync_info.latest_block_height | int] | max }}
       until: >-
-        peer_result.json.result.sync_info.latest_block_height | int > peer_target_ready.json.result.height | int and
-        peer_result.json.result.validator_info == peer_target_status.json.result.validator_info and
-        (peer_result.json.result.validator_info is none or
-         (peer_result.json.result.signing.expected and peer_result.json.result.signing.session_up and
-          peer_result.json.result.signing.last_precommit_height | int > peer_target_ready.json.result.height | int))
+        peer_result.status | default(0) == 200 and peer_result.json.error is not defined and
+        peer_after.node_info.network == peer_before.node_info.network and
+        peer_after.node_info.id == peer_before.node_info.id and
+        peer_after.sync_info.catching_up is false and
+        peer_after.sync_info.latest_block_height | string is match('^[1-9][0-9]*$') and
+        peer_after.sync_info.latest_block_height | int > peer_previous_height and
+        peer_after.validator_info == peer_before.validator_info and
+        (peer_after.validator_info is none or
+         (peer_after.signing.expected is true and peer_after.signing.session_up is true and
+          peer_before.signing.last_precommit_height is integer and
+          peer_after.signing.last_precommit_height is integer and
+          peer_after.signing.last_precommit_height > peer_previous_height and
+          peer_after.signing.last_precommit_height > peer_before.signing.last_precommit_height and
+          peer_after.signing.last_precommit_height <= peer_after.sync_info.latest_block_height | int + 1))

@@ -20,7 +20,7 @@
 - name: Require history from the initial height on archival replicas
   ansible.builtin.assert:
     that:
-      - xian_malachite_status.json.result.sync_info.earliest_block_height | int == 1
+      - xian_malachite_status.json.result.sync_info.earliest_block_height | string == '1'
   when: xian_malachite_profile == 'archive'
 
 - name: Require healthy BDS catch-up to the local block height

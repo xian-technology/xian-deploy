@@ -1,15 +1,18 @@
 """Peer changes via the actual operator entry point and local temporary files."""
 
 import hashlib
+import io
 import json
 import os
 from pathlib import Path
+import runpy
 import subprocess
 import sys
 import tempfile
 import unittest
+from unittest.mock import patch
 
-from ansible_harness import REPO_ROOT, load_yaml, requires_ansible
+from ansible_harness import REPO_ROOT, PlaybookTestCase, load_yaml, requires_ansible, run_play
 
 SCRIPT = Path(__file__).absolute().parents[1] / "scripts" / "peer_roster.py"
 
@@ -65,7 +68,86 @@ def witness(i):
     }
 
 
-class PeerRosterPlaybookTest(unittest.TestCase):
+class PeerRosterPlaybookTest(PlaybookTestCase):
+    def test_witness_cannot_report_success_with_an_rpc_error(self):
+        with patch("http.client.HTTPConnection") as connection:
+            rpc = runpy.run_path(str(SCRIPT))["rpc"]
+            result = {"height": 100}
+            for envelope in ({"result": result}, {"result": result, "error": {"code": -1}}):
+                reply = io.BytesIO(json.dumps(envelope).encode())
+                reply.status = 200
+                connection.return_value.getresponse.return_value = reply
+                if "error" in envelope:
+                    with self.assertRaisesRegex(ValueError, "RPC"):
+                        rpc("ready")
+                else:
+                    self.assertEqual(rpc("ready"), result)
+
+    @requires_ansible
+    def test_target_rpc_errors_stop_activation_even_with_a_result(self):
+        [play] = load_yaml(REPO_ROOT / "playbooks/peer-roster.yml")
+        checks = []
+        for key in ("peer_target_ready", "peer_target_status", "peer_validators"):
+            task = next(item for item in play["tasks"] if item.get("register") == key)
+            for failed in (False, True):
+                reply = {"result": {"height": 100}}
+                if failed:
+                    reply["error"] = {"code": -1}
+                condition = task.get("failed_when", "false")
+                checks.append({
+                    "vars": {key: {"status": 200, "json": reply}},
+                    "ansible.builtin.assert": {"that": [condition if failed else f"not ({condition})"]},
+                })
+        self.assertPlaySucceeded(run_play(self.workdir, tasks=checks, variables={}))
+
+    @requires_ansible
+    def test_restart_requires_progress_beyond_the_last_target_status(self):
+        [play] = load_yaml(REPO_ROOT / "playbooks/peer-roster.yml")
+        task = next(item for item in play["tasks"] if item.get("register") == "peer_result")
+        before = witness(1)["status"]
+        before["signing"]["last_precommit_height"] = 101
+        checks = []
+        for height, signed, session, error, accepted in [
+            ("100", 100, True, False, False),  # status advanced after readiness
+            ("101", 101, True, False, False),  # already signed before the restart
+            ("102", 102, True, False, True),
+            ("102", 103, True, False, True),  # precommit at the next height
+            ("102", 104, True, False, False),
+            ("102", 102.5, True, False, False),
+            ("102", 102, "false", False, False),
+            (102.5, 102, True, False, False),
+            ("102", 102, True, True, False),
+        ]:
+            after = witness(1)["status"]
+            after["sync_info"]["latest_block_height"] = height
+            after["signing"].update(last_precommit_height=signed, session_up=session)
+            reply = {"result": after}
+            if error:
+                reply["error"] = {"code": -1}
+            condition = task["until"] if accepted else "not (" + task["until"] + ")"
+            checks.append({
+                "vars": {**task.get("vars", {}), "peer_result": {"status": 200, "json": reply}},
+                "ansible.builtin.assert": {"that": [condition]},
+            })
+        replica = witness(1)["status"]
+        replica.update(validator_info=None, signing={"mode": "replica"})
+        for height, accepted in (("100", False), ("101", True)):
+            after = {**replica, "sync_info": {"latest_block_height": height, "catching_up": False}}
+            checks.append({
+                "vars": {
+                    **task.get("vars", {}),
+                    "peer_target_status": {"json": {"result": replica}},
+                    "peer_result": {"status": 200, "json": {"result": after}},
+                },
+                "ansible.builtin.assert": {
+                    "that": [task["until"] if accepted else "not (" + task["until"] + ")"]
+                },
+            })
+        self.assertPlaySucceeded(run_play(self.workdir, tasks=checks, variables={
+            "peer_target_ready": {"json": {"result": {"height": "99"}}},
+            "peer_target_status": {"json": {"result": before}},
+        }))
+
     @requires_ansible
     def test_a_refused_candidate_shows_its_reason(self):
         plays = load_yaml(REPO_ROOT / "playbooks/peer-roster.yml")
