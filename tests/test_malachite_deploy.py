@@ -621,6 +621,7 @@ class MalachiteDeployTest(PlaybookTestCase):
     def test_profile_health_conditions_reject_rpc_error_and_index_lag(self):
         tasks = REPO_ROOT / "roles/xian_malachite/tasks"
         guards = []
+        status = {"json": {"result": {"sync_info": {"latest_block_height": "8"}}}}
         for name in ("main.yml", "health_profile.yml"):
             for task in load_yaml(tasks / name):
                 key = task.get("register")
@@ -628,6 +629,11 @@ class MalachiteDeployTest(PlaybookTestCase):
                     guards.append(("not (" + task["until"] + ")", {
                         key: {"status": 200, "json": {"error": {"code": -1}}}
                     }))
+                    for height in (7, 8, 9):
+                        condition = task["until"] if height >= 8 else "not (" + task["until"] + ")"
+                        guards.append((condition, {
+                            key: {"status": 200, "json": {"result": {"height": str(height)}}}
+                        }))
                 elif key == "xian_malachite_index":
                     healthy = dict(
                         db_status="ok", worker_running=True, index_ready=True, alerts=[],
@@ -640,6 +646,7 @@ class MalachiteDeployTest(PlaybookTestCase):
                         {"index_height_delta": 3},
                         {"alerts": [{"level": "error", "code": "indexing_failed"}]},
                         {"indexed": {"indexed_height": 7}},
+                        {"indexed": {"indexed_height": 7}, "current_block_height": 7},
                         {"index_height_delta": False},
                     ]:
                         value = base64.b64encode(json.dumps(healthy | changes).encode()).decode()
@@ -648,8 +655,8 @@ class MalachiteDeployTest(PlaybookTestCase):
                             **task["vars"], key: {"status": 200, "json": {
                                 "result": {"response": {"code": 0, "value": value}}}}
                         }))
-        self.assertEqual(len(guards), 7)
-        self.assertPlaySucceeded(run_play(self.workdir, variables={}, tasks=[
+        self.assertEqual(len(guards), 11)
+        self.assertPlaySucceeded(run_play(self.workdir, variables={"xian_malachite_status": status}, tasks=[
             {"vars": values, "ansible.builtin.assert": {"that": [expression]}}
             for expression, values in guards
         ]))

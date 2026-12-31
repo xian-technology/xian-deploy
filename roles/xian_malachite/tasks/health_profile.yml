@@ -38,7 +38,8 @@
     xian_malachite_bds.index_height_delta is integer and xian_malachite_bds.index_height_delta == 0 and
     xian_malachite_bds.current_block_height is integer and
     xian_malachite_bds.indexed.indexed_height is integer and
-    xian_malachite_bds.indexed.indexed_height == xian_malachite_bds.current_block_height > 0
+    xian_malachite_bds.indexed.indexed_height == xian_malachite_bds.current_block_height and
+    xian_malachite_bds.current_block_height >= xian_malachite_status.json.result.sync_info.latest_block_height | int
   retries: 60
   delay: 2
   vars:

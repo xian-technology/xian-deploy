@@ -73,7 +73,8 @@ trusted metadata database across upgrades and root rotations.
 | `stop.yml` | stop the selected services and keep their homes |
 
 Upgrades and restarts check RPC, and that the application and consensus stores
-agree, before they move on to the next host.
+agree, before they move on to the next host. Readiness and, on indexers, BDS
+must reach at least the height observed by the preceding status request.
 
 The integrated runtime is the default. The
 [Python-free validator](roles/xian_malachite/README.md#python-free-validator) is

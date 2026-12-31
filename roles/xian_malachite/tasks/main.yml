@@ -63,7 +63,8 @@
   until: >-
     xian_malachite_ready.status | default(0) == 200 and
     xian_malachite_ready.json.error is not defined and
-    xian_malachite_ready.json.result.height | default(0) | int > 0
+    xian_malachite_ready.json.result.height | default(0) | int >=
+    xian_malachite_status.json.result.sync_info.latest_block_height | int
   retries: 15
   delay: 2
   when: xian_malachite_action != 'stop'
