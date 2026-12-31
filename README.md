@@ -75,6 +75,8 @@ trusted metadata database across upgrades and root rotations.
 Upgrades and restarts check RPC, and that the application and consensus stores
 agree, before they move on to the next host. Readiness and, on indexers, BDS
 must reach at least the height observed by the preceding status request.
+The checks reject malformed block heights, ambiguous sync flags and RPC
+errors. An indexer must also report zero height lag.
 
 The integrated runtime is the default. The
 [Python-free validator](roles/xian_malachite/README.md#python-free-validator) is

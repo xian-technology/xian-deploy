@@ -618,6 +618,37 @@ class MalachiteDeployTest(PlaybookTestCase):
         self.assertPlayFailed(self.installed_target(action="upgrade", profile="indexer",
                                                     xian_malachite_profile="validator"), "io.xian.profile")
 
+    def test_profile_health_checks_status_before_advancing_an_upgrade(self):
+        task = next(
+            item for item in load_yaml(REPO_ROOT / "roles/xian_malachite/tasks/main.yml")
+            if item.get("register") == "xian_malachite_status"
+        )
+        identity = {"network": "test", "id": "peer", "version": "xian-malachite/1"}
+        checks = []
+        for height, syncing, error, accepted in [
+            ("8", False, False, True),
+            (9, False, False, True),
+            (True, False, False, False),
+            ("8.5", False, False, False),
+            ("8", None, False, False),
+            ("8", "false", False, False),
+            ("8", True, False, False),
+            ("8", False, True, False),
+        ]:
+            sync = {"latest_block_height": height, "catching_up": syncing}
+            reply = {"result": {"node_info": identity, "sync_info": sync}}
+            if error:
+                reply["error"] = {"code": -1}
+            condition = task["until"] if accepted else "not (" + task["until"] + ")"
+            checks.append({
+                "vars": {"xian_malachite_status": {"status": 200, "json": reply}},
+                "ansible.builtin.assert": {"that": [condition]},
+            })
+        self.assertPlaySucceeded(run_play(
+            self.workdir, tasks=checks,
+            variables={"xian_malachite_chain_id": "test", "xian_malachite_peer_id": "peer"},
+        ))
+
     def test_profile_health_conditions_reject_rpc_error_and_index_lag(self):
         tasks = REPO_ROOT / "roles/xian_malachite/tasks"
         guards = []
@@ -629,33 +660,40 @@ class MalachiteDeployTest(PlaybookTestCase):
                     guards.append(("not (" + task["until"] + ")", {
                         key: {"status": 200, "json": {"error": {"code": -1}}}
                     }))
-                    for height in (7, 8, 9):
-                        condition = task["until"] if height >= 8 else "not (" + task["until"] + ")"
+                    for height in ("7", "8", 9, 8.5, "8e1"):
+                        condition = task["until"] if height in ("8", 9) else "not (" + task["until"] + ")"
                         guards.append((condition, {
-                            key: {"status": 200, "json": {"result": {"height": str(height)}}}
+                            key: {"status": 200, "json": {"result": {"height": height}}}
                         }))
                 elif key == "xian_malachite_index":
                     healthy = dict(
                         db_status="ok", worker_running=True, index_ready=True, alerts=[],
                         indexed={"indexed_height": 8}, current_block_height=8,
-                        index_height_delta=0,
+                        index_height_delta=0, height_lag=0,
                     )
-                    for changes in [
-                        {},
-                        {"index_height_delta": -1},
-                        {"index_height_delta": 3},
-                        {"alerts": [{"level": "error", "code": "indexing_failed"}]},
-                        {"indexed": {"indexed_height": 7}},
-                        {"indexed": {"indexed_height": 7}, "current_block_height": 7},
-                        {"index_height_delta": False},
+                    for code, error, changes in [
+                        (0, False, {}),
+                        (False, False, {}),
+                        (0, True, {}),
+                        (0, False, {"index_height_delta": -1}),
+                        (0, False, {"index_height_delta": 3}),
+                        (0, False, {"alerts": [{"level": "error", "code": "indexing_failed"}]}),
+                        (0, False, {"indexed": {"indexed_height": 7}}),
+                        (0, False, {"indexed": {"indexed_height": 7}, "current_block_height": 7}),
+                        (0, False, {"index_height_delta": False}),
+                        (0, False, {"height_lag": 1}),
+                        (0, False, {"height_lag": False}),
                     ]:
                         value = base64.b64encode(json.dumps(healthy | changes).encode()).decode()
-                        condition = task["until"] if not changes else "not (" + task["until"] + ")"
+                        reply = {"result": {"response": {"code": code, "value": value}}}
+                        if error:
+                            reply["error"] = {"code": -1}
+                        expected = type(code) is int and not error and not changes
+                        condition = task["until"] if expected else "not (" + task["until"] + ")"
                         guards.append((condition, {
-                            **task["vars"], key: {"status": 200, "json": {
-                                "result": {"response": {"code": 0, "value": value}}}}
+                            **task["vars"], key: {"status": 200, "json": reply}
                         }))
-        self.assertEqual(len(guards), 11)
+        self.assertEqual(len(guards), 17)
         self.assertPlaySucceeded(run_play(self.workdir, variables={"xian_malachite_status": status}, tasks=[
             {"vars": values, "ansible.builtin.assert": {"that": [expression]}}
             for expression, values in guards

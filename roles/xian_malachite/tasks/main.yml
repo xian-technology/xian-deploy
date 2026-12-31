@@ -38,11 +38,12 @@
   register: xian_malachite_status
   until: >-
     xian_malachite_status.status | default(0) == 200 and
+    xian_malachite_status.json.error is not defined and
     xian_malachite_status.json.result.node_info.network | default('') == xian_malachite_chain_id and
     xian_malachite_status.json.result.node_info.id | default('') == xian_malachite_peer_id and
     xian_malachite_status.json.result.node_info.version | default('') is match('^xian-malachite/') and
-    xian_malachite_status.json.result.sync_info.latest_block_height | default(0) | int > 0 and
-    not (xian_malachite_status.json.result.sync_info.catching_up | default(true) | bool)
+    xian_malachite_status.json.result.sync_info.latest_block_height | default('') | string is match('^[1-9][0-9]*$') and
+    xian_malachite_status.json.result.sync_info.catching_up is false
   # Only a start needs time. A question about a stopped node gets its answer at once.
   retries: "{{ 2 if xian_malachite_action == 'status' else 45 }}"
   delay: 2
@@ -63,7 +64,8 @@
   until: >-
     xian_malachite_ready.status | default(0) == 200 and
     xian_malachite_ready.json.error is not defined and
-    xian_malachite_ready.json.result.height | default(0) | int >=
+    xian_malachite_ready.json.result.height | default('') | string is match('^[1-9][0-9]*$') and
+    xian_malachite_ready.json.result.height | int >=
     xian_malachite_status.json.result.sync_info.latest_block_height | int
   retries: 15
   delay: 2

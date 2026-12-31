@@ -10,6 +10,8 @@ Earlier releases are on [GitHub](https://github.com/xian-technology/xian-deploy/
 
 - Health checks and rolling operations wait for readiness and the optional
   indexer to reach the committed height reported by the node's status check.
+  Malformed heights, ambiguous sync flags, RPC errors and inconsistent
+  index lag can no longer let a rolling operation advance to the next host.
 
 ## 0.3.0 - 2026-12-28
 
