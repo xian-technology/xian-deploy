@@ -6,6 +6,8 @@ Earlier releases are on [GitHub](https://github.com/xian-technology/xian-deploy/
 
 ## Unreleased
 
+## 0.3.1 - 2027-01-01
+
 ### Fixed
 
 - Prepared-home checks reject symlinks to the LMDB data and lock files in
@@ -20,9 +22,9 @@ Earlier releases are on [GitHub](https://github.com/xian-technology/xian-deploy/
   indexer to reach the committed height reported by the node's status check.
   Malformed heights, ambiguous sync flags, RPC errors and inconsistent
   index lag can no longer let a rolling operation advance to the next host.
-- Peer changes reject peer files with duplicate JSON keys and count each
-  connected peer once. An interrupted write no longer leaves a partial
-  plan or stage file.
+- Peer changes reject duplicate JSON keys, repeated peer IDs and connection
+  counts that disagree with the peer list. An interrupted write no longer
+  leaves a partial plan or staging file.
 
 ## 0.3.0 - 2026-12-28
 
